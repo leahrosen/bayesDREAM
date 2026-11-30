@@ -122,7 +122,7 @@ wget https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge
 bash Miniforge3-Linux-aarch64.sh -b -p $PWD/miniforge3_aarch64
 source miniforge3_aarch64/etc/profile.d/conda.sh
 
-cd /path/to/bayesDREAM_forClaude
+cd /path/to/bayesDREAM
 conda env create -f environment_cuda_aarch64.yml
 conda activate bayesdream_cuda
 pip install -e .
@@ -158,12 +158,6 @@ Optionally, `export CONDA_PKGS_DIRS=...` inside the `aarch64)` branch to keep a
 separate package cache for the ARM install. Without it, conda caches packages in
 `<install>/pkgs`.
 
-**Git on compute nodes:** if you authenticate to GitHub through a forwarded SSH agent
-(`ForwardAgent yes` on your laptop), the agent reaches the login node but not a compute
-node entered via `salloc` + `jobsh`/`srun`. There `git fetch` fails with
-`Permission denied (publickey)`. Run git on the login node (same filesystem), and the
-install/fitting on the compute node.
-
 ### AMD GPUs (ROCm)
 
 **Using `environment_rocm.yml`** (recommended):
@@ -194,7 +188,7 @@ pip install torch torchvision torchaudio --index-url https://download.pytorch.or
 pip install pyro-ppl
 
 # 6. Install bayesDREAM
-cd /path/to/bayesDREAM_forClaude
+cd /path/to/bayesDREAM
 pip install -e .
 ```
 
@@ -392,7 +386,7 @@ conda install jupyterlab ipykernel notebook ipywidgets matplotlib seaborn h5py -
 R -e "IRkernel::installspec(user = FALSE)"
 
 # Install bayesDREAM
-cd /path/to/bayesDREAM_forClaude
+cd /path/to/bayesDREAM
 pip install -e .
 ```
 
