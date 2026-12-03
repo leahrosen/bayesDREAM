@@ -1689,7 +1689,7 @@ class NTCFitter(FitterBase):
             # A prior memory-based auto-selection (IAF whenever estimated memory fit
             # the budget, which is almost always true at realistic gene counts)
             # silently exposed every user to this failure mode without them asking
-            # for IAF or knowing the risk -- see docs/SIMULATION_STUDY_PLAN.md's
+            # for IAF or knowing the risk -- see the bayesdream_analyses repository's simulation_study/STUDY_PLAN.md,
             # fit_ntc NaN diagnosis for the full trace.
             if distribution == 'negbinom':
                 # log2_alpha_y: (C-1) × T_fit

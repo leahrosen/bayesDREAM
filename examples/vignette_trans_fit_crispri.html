@@ -8546,7 +8546,7 @@ applies to <code>additive_hill</code>/<code>nested_hill</code> — for <code>fun
 <code>_do_warmup</code> is always <code>False</code>, so <code>niters</code> <strong>is</strong> the total step count,
 with no extra phase-1 steps to add on top (unlike <code>additive_hill</code>, where
 total steps = <code>niters</code> + a computed <code>warmup_steps</code>; see
-<code>docs/SIMULATION_STUDY_PLAN.md</code> §7b for a real benchmark of that case).</p>
+<code>simulation_study/STUDY_PLAN.md</code> (bayesdream_analyses repository) §7b for a real benchmark of that case).</p>
 <p><strong>Caveat for the Dardel array job further below</strong>: it calls the repo's
 real <code>publication_runs/common/run_trans.py</code>, which only supports <em>eager</em>
 <code>cis_gene</code> (<code>config_utils.build_model_from_config</code> passes it straight to
@@ -8823,7 +8823,7 @@ is a whole-process high-water mark, so profiling several genes in one long
 process would report each gene's peak as the <em>cumulative</em> peak across all
 of them). This time we also <strong>time</strong> the fit itself: <code>fit_trans()</code>'s cost
 is genuinely per-iteration (unlike <code>fit_ntc()</code>/<code>fit_cis()</code>, whose cost is
-dominated by fixed setup — see <code>docs/SIMULATION_STUDY_PLAN.md</code> §7b's real
+dominated by fixed setup — see <code>simulation_study/STUDY_PLAN.md</code> (bayesdream_analyses repository) §7b's real
 Dardel benchmark: <code>fit_trans</code> throughput measurably scales with core count,
 4-10 steps/s across 2-16 cores in that benchmark), so a short probe at a
 small <code>niters_probe</code> gives a real steps/s rate you can extrapolate from —
