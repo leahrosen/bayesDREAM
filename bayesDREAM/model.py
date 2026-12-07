@@ -1415,6 +1415,12 @@ class bayesDREAM(
         def _to_numpy(t):
             # Median matches the point-estimate convention elsewhere; a no-op
             # on a lean-loaded (1-sample) posterior_samples_ntc.
+            # No features (e.g. a cis-only subset, where the primary modality
+            # holds no trans genes): nothing to summarise, and
+            # torch.quantile raises on an empty tensor.
+            size = t.numel() if isinstance(t, _torch.Tensor) else np.asarray(t).size
+            if size == 0:
+                return np.array([], dtype=float)
             if isinstance(t, _torch.Tensor):
                 return _torch.quantile(t.float(), 0.5, dim=0).detach().cpu().numpy().flatten()
             return np.median(np.asarray(t), axis=0).flatten()
