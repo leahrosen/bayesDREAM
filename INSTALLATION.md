@@ -1,384 +1,328 @@
-# bayesDREAM Installation Guide
+# Installing bayesDREAM
 
-This guide provides instructions for installing bayesDREAM on different computing environments, including HPC clusters.
+This guide covers installation on a laptop, workstation, or HPC cluster. It
+includes separate instructions for CPU, NVIDIA GPU, and AMD GPU environments,
+followed by checks and troubleshooting.
 
-## Quick Start (Recommended)
+## Before you start
 
-### Choose Your Environment
-
-bayesDREAM provides architecture-specific conda environments:
-
-| Environment File | Hardware | Use Case |
-|-----------------|----------|----------|
-| `environment_cpu.yml` | CPU-only | Local dev, login nodes, M1/M2 Mac |
-| `environment_cuda.yml` | NVIDIA GPU | CUDA 12.1 (most GPU clusters) |
-| `environment_rocm.yml` | AMD GPU | ROCm 6.0 (AMD GPU clusters) |
-
-**Quick reference:**
-- **NVIDIA GPU cluster** → `environment_cuda.yml`
-- **AMD GPU cluster** → `environment_rocm.yml`
-- **No GPU / Local Mac** → `environment_cpu.yml`
-
-### Using Conda (Recommended for most users)
-
-**⚠️ Important:** If you have an **AMD GPU cluster**, skip this Quick Start and go directly to the [AMD GPUs (ROCm)](#amd-gpus-rocm) section below, as it requires additional pip installation steps.
-
-#### For CPU-only or NVIDIA GPU:
-
-1. **Create the conda environment** (choose appropriate file):
-   ```bash
-   # For NVIDIA GPUs
-   conda env create -f environment_cuda.yml
-
-   # For CPU-only
-   conda env create -f environment_cpu.yml
-   ```
-
-2. **Activate the environment:**
-   ```bash
-   # Adjust name based on which file you used
-   conda activate bayesdream_cuda    # or bayesdream_cpu
-   ```
-
-3. **Install bayesDREAM in development mode:**
-   ```bash
-   pip install -e .
-   ```
-
-4. **Register R kernel with Jupyter (for using R in notebooks):**
-   ```bash
-   R -e "IRkernel::installspec(user = FALSE)"
-   ```
-
-5. **Verify GPU support (if using GPU cluster):**
-   ```bash
-   python -c "import torch; print('CUDA available:', torch.cuda.is_available())"
-   ```
-
-### Using pip only
-
-1. **Create a virtual environment (optional but recommended):**
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **Install bayesDREAM:**
-   ```bash
-   pip install -e .
-   ```
-
-## GPU Support
-
-### NVIDIA GPUs (CUDA)
-
-**Using `environment_cuda.yml`** (recommended):
-- Default: CUDA 12.1 (works with CUDA 12.x drivers)
-- For CUDA 11.8: Edit file and change `pytorch-cuda=12.1` to `pytorch-cuda=11.8`
-
-**Check your CUDA version:**
-```bash
-nvidia-smi  # Shows CUDA driver version (e.g., 12.2)
-nvcc --version  # Shows CUDA toolkit version (if installed)
-```
-
-**Verify GPU after installation:**
-```bash
-conda activate bayesdream_cuda
-python -c "import torch; print('CUDA available:', torch.cuda.is_available()); print('CUDA version:', torch.version.cuda)"
-```
-
-You should see:
-```
-CUDA available: True
-CUDA version: 12.1
-```
-
-### AMD GPUs (ROCm)
-
-**Using `environment_rocm.yml`** (recommended):
-
-ROCm requires a two-step installation (PyTorch must be installed via pip):
+You need a copy of the repository, Python, and either conda or pip. The
+commands below assume a Unix-like shell and that you are in the repository
+root, the directory containing `setup.py`:
 
 ```bash
-# 1. Check your ROCm version
-rocm-smi --version
-
-# 2. Create environment (without PyTorch)
-conda env create -f environment_rocm.yml
-
-# 3. Activate environment
-conda activate bayesdream_rocm
-
-# 4. Install PyTorch with ROCm via pip
-# For ROCm 6.2 (most common):
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.2
-
-# For ROCm 6.1:
-# pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.1
-
-# For ROCm 6.0:
-# pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.0
-
-# 5. Install Pyro
-pip install pyro-ppl
-
-# 6. Install bayesDREAM
-cd /path/to/bayesDREAM_forClaude
-pip install -e .
+git clone https://github.com/leahrosen/bayesDREAM.git
+cd bayesDREAM
 ```
 
-**Verify GPU after installation:**
-```bash
-python -c "import torch; print('CUDA available:', torch.cuda.is_available())"  # Uses 'cuda' API for AMD too
-python -c "import torch; print('ROCm version:', torch.version.hip)"
-```
+If you already have a copy, navigate to it instead. On a cluster, use a
+location visible from your compute nodes.
 
-**Important notes for ROCm:**
-- PyTorch ROCm packages must be installed via pip (conda packages are incomplete)
-- This matches the working pyroenv setup with torch 2.5.1+rocm6.2
-- PyTorch uses 'cuda' API for both NVIDIA and AMD GPUs
-- ROCm support is generally good but less mature than CUDA
-- If you encounter issues, fall back to `environment_cpu.yml`
+### Choose an installation route
 
-### CPU-Only Installation
+| Your setup | Suggested route | What it provides |
+|---|---|---|
+| CPU only, including a laptop without a supported GPU | [Conda: CPU](#cpu-with-conda) | CPU PyTorch, Python, R preprocessing and notebook tools |
+| NVIDIA GPU | [Conda: NVIDIA CUDA](#nvidia-gpu-with-conda) | CUDA-enabled PyTorch and the same additional tools |
+| AMD GPU | [Conda: AMD ROCm](#amd-gpu-with-conda-and-pip) | Conda environment plus a separately installed ROCm PyTorch |
+| Existing Python environment or pip preferred | [pip](#install-with-pip) | Python packages; choose the appropriate PyTorch build yourself |
+| Apptainer available | [Apptainer](#apptainer) | Container recipes for CPU, NVIDIA, and AMD |
 
-**Using `environment_cpu.yml`** (recommended):
-- No GPU support, optimized for CPU-only workloads
-- Use for: local dev, login nodes, M1/M2 Mac (MPS not fully supported by Pyro)
+You do not need a GPU for bayesDREAM, although larger analyses can benefit
+from one. GPU availability depends on compatible hardware, drivers and
+PyTorch builds. On a cluster, ask your administrators which GPU software and
+modules are supported.
+
+## Install with conda
+
+Install conda first, and make sure `conda` is available in your shell. Choose
+**one** of the following sections; each creates a separate named environment.
+The environment files include R, Bioconductor's `scran`, and notebook tools
+in addition to Python dependencies. R is useful for workflows such as
+preparing size factors, but is not needed to import the Python package.
+
+### CPU with conda
 
 ```bash
 conda env create -f environment_cpu.yml
 conda activate bayesdream_cpu
-pip install -e .
+python -m pip install . psutil
 ```
 
-## HPC Cluster Installation
+This environment requests CPU-only PyTorch. It is also the starting point for
+CPU work on clusters and Apple Silicon Macs; GPU acceleration through Apple's
+MPS backend is not part of this setup.
 
-### SLURM Clusters (with GPU)
+### NVIDIA GPU with conda
 
-1. **Load required modules (if applicable):**
-   ```bash
-   module load anaconda3
-   # or
-   module load python/3.11
-   ```
+Before creating the environment, check your NVIDIA driver and its supported
+CUDA version:
 
-2. **Create environment:**
-   ```bash
-   conda env create -f environment.yml
-   ```
-
-3. **Activate and install:**
-   ```bash
-   conda activate bayesdream
-   pip install -e .
-   ```
-
-4. **Verify GPU support:**
-   ```bash
-   python -c "import torch; print('CUDA available:', torch.cuda.is_available())"
-   ```
-
-5. **In your SLURM job script (GPU job):**
-   ```bash
-   #!/bin/bash
-   #SBATCH --job-name=bayesdream
-   #SBATCH --nodes=1
-   #SBATCH --ntasks=1
-   #SBATCH --cpus-per-task=8
-   #SBATCH --mem=32G
-   #SBATCH --gres=gpu:1          # Request 1 GPU
-   #SBATCH --time=24:00:00
-
-   # Load modules if needed
-   module load anaconda3
-
-   # Activate environment
-   conda activate bayesdream
-
-   # Verify GPU is visible
-   nvidia-smi
-   echo "CUDA_VISIBLE_DEVICES: $CUDA_VISIBLE_DEVICES"
-
-   # Run your script
-   python your_script.py
-   ```
-
-### PBS/Torque Clusters
-
-Similar to SLURM, but use PBS directives:
 ```bash
-#!/bin/bash
-#PBS -N bayesdream
-#PBS -l nodes=1:ppn=8
-#PBS -l mem=32gb
-#PBS -l walltime=24:00:00
-
-cd $PBS_O_WORKDIR
-conda activate bayesdream
-python your_script.py
+nvidia-smi
 ```
 
-## Verification
+Look for `Driver Version` and `CUDA Version` in the output. The CUDA version
+shown is the maximum supported by the driver, not necessarily the installed
+CUDA toolkit or the version PyTorch will use. If the CUDA toolkit is installed,
+`nvcc --version` reports its version, but `nvcc` is not required to run a
+PyTorch binary. On a cluster, run these checks inside a GPU allocation and
+consult your site's documentation or administrators about compatible versions.
 
-Test your installation:
+The supplied [`environment_cuda.yml`](environment_cuda.yml) requests CUDA
+12.1. If your system requires a different supported PyTorch CUDA build, edit
+the `pytorch-cuda` line **before** creating the environment. For example, for example, fo CUDA 11.8:
+
+```yaml
+- pytorch::pytorch-cuda=11.8
+```
+
+Check that the chosen version is available for your platform and compatible
+with your driver. You can edit a copy instead; if you do, use that copy's
+filename in the `conda env create -f` command below.
+
 ```bash
-python -c "from bayesDREAM import bayesDREAM; print('✓ bayesDREAM imported successfully')"
+conda env create -f environment_cuda.yml
+conda activate bayesdream_cuda
+python -m pip install . psutil
 ```
 
-Run the test suite:
+After installing, use the [GPU check](#check-gpu-access) to confirm which
+CUDA build PyTorch uses and whether it can see the GPU.
+
+### AMD GPU with conda and pip
+
+The [`environment_rocm.yml`](environment_rocm.yml) file does **not** install
+PyTorch or Pyro. Install a ROCm-enabled PyTorch build before installing
+bayesDREAM, so pip does not choose a generic PyTorch build for you.
+
 ```bash
-cd tests
-python test_trans_quick.py
+conda env create -f environment_rocm.yml
+conda activate bayesdream_rocm
 ```
 
-Start JupyterLab for interactive analysis:
+Choose a PyTorch ROCm wheel compatible with your GPU, host drivers, and Python
+version. For example, the environment file lists the following ROCm 6.2
+installation; use it **only if your system supports that build**:
+
+```bash
+python -m pip install torch --index-url https://download.pytorch.org/whl/rocm6.2
+python -m pip install . psutil
+```
+
+The package installation brings in Pyro and `adjustText`, which are not
+included in the ROCm conda file. For other ROCm versions, consult the
+[PyTorch installation instructions](https://pytorch.org/get-started/locally/)
+or your cluster's documentation for the appropriate wheel. PyTorch uses the
+`torch.cuda` API for ROCm devices too; see [GPU checks](#check-gpu-access).
+
+## Install with pip
+
+This route is useful if you prefer a smaller Python environment or already
+have one. It does not install R or Bioconductor.
+
+1. Create and activate an isolated environment. For example, on Linux or
+   macOS:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   ```
+
+   On Windows, create the environment with `py -m venv .venv`, then activate
+   it with `.venv\Scripts\activate` in Command Prompt or
+   `.venv\Scripts\Activate.ps1` in PowerShell. *Note:* bayesDREAM is not tested on Windows!
+
+2. If using a GPU, install the matching PyTorch build first using the
+   [PyTorch installation instructions](https://pytorch.org/get-started/locally/).
+   A generic `pip install` may not select the build needed for your GPU.
+
+3. From the repository root, install the package:
+
+   ```bash
+   python -m pip install . "statsmodels>=0.14" psutil
+   ```
+
+   `setup.py` installs the declared core dependencies, including PyTorch and
+   Pyro if they are not already installed. The current package imports
+   `statsmodels` for diagnostic plotting, but it is not declared in
+   `setup.py`; the command above installs it explicitly. `psutil` enables
+   memory-aware NTC posterior batching; without it, conservative defaults are
+   used.
+
+Alternatively, [`requirements.txt`](requirements.txt) includes `statsmodels`,
+`psutil`, and other dependencies with its own version constraints. To use it
+with Python 3.12 or later, install a suitable PyTorch build first if needed,
+then run:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip install .
+```
+
+## Verify the installation
+
+Run these commands in the activated environment. On a cluster, run the GPU
+check on a compute node with the appropriate GPU allocation.
+
+### Check the Python package
+
+```bash
+python -c "import sys, torch, pyro; from bayesDREAM import bayesDREAM; print('Python:', sys.executable); print('PyTorch:', torch.__version__); print('Pyro:', pyro.__version__); print('bayesDREAM import: OK')"
+python -m pip check
+```
+
+The first command checks imports; the second reports incompatible or missing
+*declared* dependencies. Neither runs a full model fit.
+
+### Check GPU access
+
+For either NVIDIA or AMD:
+
+```bash
+python -c "import torch; print('GPU available:', torch.cuda.is_available()); print('PyTorch CUDA build:', torch.version.cuda); print('PyTorch ROCm build:', torch.version.hip); print('Device count:', torch.cuda.device_count())"
+```
+
+`GPU available: True` means PyTorch can currently see a GPU. A CPU-only
+installation should report `False`. On AMD, inspect the ROCm build value
+(`torch.version.hip`); `torch.cuda.is_available()` is still the correct
+availability check.
+
+By default, bayesDREAM chooses `cuda` when PyTorch reports it available and
+otherwise uses `cpu`. To select explicitly, pass `device="cpu"` or
+`device="cuda"` when creating the model. PyTorch also uses `cuda` as the
+device name for ROCm.
+
+### Optional: run the import tests
+
+From the repository root, with pytest installed:
+
+```bash
+python -m pytest tests/test_imports.py
+```
+
+For development tools, run `python -m pip install -e ".[dev]"` first.
+The import tests are a not a full pipeline validation; see
+[`tests/README.md`](tests/README.md) for the broader test suite.
+
+## Notebooks and R
+
+The conda environments include JupyterLab, Python's `ipykernel`, R, and
+`IRkernel`. Start JupyterLab from the activated environment:
+
 ```bash
 jupyter lab
-# Or for classic notebook interface:
-jupyter notebook
 ```
 
-Verify R kernel is available in Jupyter:
+Select the Python kernel associated with the environment. If it is not
+listed, register it from that environment, using a distinct name:
+
 ```bash
-jupyter kernelspec list
-# Should show both 'python3' and 'ir' kernels
+python -m ipykernel install --user --name bayesdream --display-name "Python (bayesDREAM)"
 ```
 
-## Dependencies
+Only if you want to run **R** notebooks, register the R kernel:
 
-### Required
-- Python 3.11 (recommended for best package compatibility)
-- NumPy ≥ 1.24.0
-- SciPy ≥ 1.10.0
-- pandas ≥ 2.0.0
-- scikit-learn ≥ 1.3.0
-- PyTorch ≥ 2.2.0
-- Pyro ≥ 1.9.0
-- matplotlib ≥ 3.7
-- seaborn ≥ 0.12
-- h5py ≥ 3.8.0
+```bash
+R -e "IRkernel::installspec(user = TRUE)"
+```
 
-**Note**: Version constraints have been relaxed for better cross-platform compatibility. The conda environment uses Python 3.11 (better package support than 3.12 on Linux clusters).
+Use `jupyter kernelspec list` to inspect available kernels. For a pip-only
+environment, install notebook tools separately with
+`python -m pip install ".[notebooks]" jupyterlab` from the repository root; R
+and `IRkernel` require a separate R installation.
 
-### For Preprocessing (included in conda environment)
-- R ≥ 4.0
-- Bioconductor scran ≥ 1.20 (for calculating sum factors)
-- r-data.table (for fast data manipulation in R)
+## Running on an HPC cluster
 
-### For Interactive Analysis (included in conda environment)
-- JupyterLab ≥ 4.0
-- ipykernel (Python kernel for Jupyter)
-- IRkernel (R kernel for Jupyter)
-- notebook (classic Jupyter notebook)
+Create the environment on a filesystem accessible to compute nodes, following
+your site's policies. You may need to load a conda or GPU module first. Use a
+compute allocation for fitting and for checking GPU access; login nodes may
+not expose GPUs or allow substantial computation.
 
-**Note**: If using the conda environment (recommended), R, scran, and Jupyter components are installed automatically. After installation, register the R kernel with: `R -e "IRkernel::installspec(user = FALSE)"`
+For example, adapt the following SLURM script to your cluster's partition,
+resource limits, module system, environment name, and workflow path:
 
-### Optional
-- pytest ≥ 7.0.0 (for running tests)
+```bash
+#!/bin/bash
+#SBATCH --job-name=bayesdream
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=32G
+#SBATCH --gres=gpu:1
+#SBATCH --time=24:00:00
+
+set -e
+# Load your site's conda module or initialize conda here if needed.
+conda activate bayesdream_cuda
+python -c "import torch; print('GPU available:', torch.cuda.is_available())"
+python /path/to/your_workflow.py
+```
+
+Remove the GPU request and activate the CPU environment for a CPU job.
+Resource values above are examples, not recommendations for every dataset.
+See the [SLURM job generator guide](docs/SLURM_JOB_GENERATOR.md) and
+[memory requirements guide](docs/MEMORY_REQUIREMENTS.md) for planning.
+
+## Apptainer
+
+The repository includes CPU, CUDA, and ROCm recipes. For example, from the
+repository root:
+
+```bash
+apptainer build bayesdream_cpu.sif apptainer/bayesdream_cpu.def
+apptainer exec bayesdream_cpu.sif python -c "from bayesDREAM import bayesDREAM; print('Import OK')"
+```
+
+Building may require site-specific privileges or a configured remote builder.
+See the [Apptainer guide](apptainer/README.md) for running workflows, binding
+data directories, and using `--nv` or `--rocm` on GPU hosts.
 
 ## Troubleshooting
 
-### Conda environment creation fails (LibMambaUnsatisfiableError)
+### `conda env create` cannot solve the environment
 
-If you get dependency conflicts when creating the environment:
+Check that you selected an environment file for your platform and hardware,
+and read the solver's conflicting package and channel messages. The files
+specify multiple channels and include R as well as Python packages, so
+availability can vary by platform. Consult your cluster documentation or try
+the [pip route](#install-with-pip) if the conda environment is unavailable.
+Do not use `environment.yml`: the repository provides the three
+hardware-specific files listed above.
 
-**Option 1: Use mamba (faster and better at solving)**
+### `ModuleNotFoundError` or the wrong package version
+
+Confirm that the intended environment is active and that the installation
+command ran from the repository root:
+
 ```bash
-conda install mamba -c conda-forge
-mamba env create -f environment.yml
+python -c "import sys; print(sys.executable)"
+python -m pip show bayesdream
 ```
 
-**Option 2: Try with fewer channels**
-Edit `environment.yml` and comment out the pytorch channel:
-```yaml
-channels:
-  # - pytorch  # Comment this out
-  - conda-forge
-  - bioconda
-  - defaults
-```
-Then create the environment again.
+Use `python -m pip` with the same `python` you use to run your workflow. In
+Jupyter, check the selected kernel as well. If the missing module is
+`statsmodels`, install it as described in the [pip section](#install-with-pip).
 
-**Option 3: Create minimal environment and add packages**
-```bash
-# Create minimal environment
-conda create -n bayesdream python=3.11 numpy scipy pandas scikit-learn pytorch -c conda-forge
+### PyTorch cannot see the GPU
 
-# Activate it
-conda activate bayesdream
+First run the [GPU check](#check-gpu-access) inside an allocated GPU job.
+Check the hardware, host driver, site modules, and whether the installed
+PyTorch build matches CUDA or ROCm. `nvidia-smi` or your site's AMD tools may
+help confirm device visibility, but do not alone prove that PyTorch can use
+the GPU. If you need to replace PyTorch, follow the instructions for your
+hardware and verify the build again.
 
-# Install Pyro via pip
-pip install pyro-ppl
+### Running out of memory or fitting is slow
 
-# Add R and bioconda packages
-conda install r-base bioconductor-scran r-irkernel r-data.table -c bioconda -c conda-forge
+These are runtime resource issues rather than necessarily installation
+failures. Check your job's RAM and GPU memory allocation and review fitting
+and batching options in the [memory guide](docs/MEMORY_REQUIREMENTS.md).
+Large datasets can require substantially more resources than the examples
+in this guide.
 
-# Add Jupyter and visualization
-conda install jupyterlab ipykernel notebook ipywidgets matplotlib seaborn h5py -c conda-forge
+## Next steps
 
-# Register R kernel
-R -e "IRkernel::installspec(user = FALSE)"
-
-# Install bayesDREAM
-cd /path/to/bayesDREAM_forClaude
-pip install -e .
-```
-
-### Import errors
-If you see `ModuleNotFoundError: No module named 'bayesDREAM'`:
-- Make sure you ran `pip install -e .` from the repository root
-- Check that the environment is activated: `conda activate bayesdream`
-
-### PyTorch GPU not detected
-```python
-import torch
-print(torch.cuda.is_available())  # Should be True if GPU is available
-print(torch.cuda.device_count())  # Number of GPUs
-```
-
-If False:
-- Verify CUDA is installed: `nvcc --version`
-- Reinstall PyTorch with the correct CUDA version (see GPU Support above)
-
-### Out of memory errors
-- Reduce batch sizes in your scripts
-- Use CPU instead of GPU for smaller datasets
-- Request more memory in your SLURM/PBS script
-
-### Slow performance
-- Enable OpenBLAS or MKL for faster linear algebra:
-  ```bash
-  conda install openblas
-  # or
-  conda install mkl
-  ```
-- Use GPU if available
-- Increase `--cpus-per-task` in SLURM scripts
-
-## Support
-
-For issues:
-1. Check the documentation in `docs/`
-2. Review test files in `tests/` for usage examples
-3. Check `docs/OUTSTANDING_TASKS.md` for known issues
-
-## Development Installation
-
-For contributing to bayesDREAM:
-```bash
-conda env create -f environment.yml
-conda activate bayesdream
-pip install -e ".[dev]"  # Installs development dependencies
-```
-
-This installs additional tools:
-- pytest and pytest-cov for testing
-- black for code formatting
-- flake8 for linting
+Return to the [README](README.md) for a first analysis, or browse the
+[documentation index](docs/README.md). For installation issues, include your
+operating system, Python version, installation route, relevant error output,
+and GPU/PyTorch details when opening an
+[issue](https://github.com/leahrosen/bayesDREAM/issues).
