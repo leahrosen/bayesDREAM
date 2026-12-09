@@ -606,6 +606,17 @@ class CisFitter(FitterBase):
         # time); also a no-op on a lean-loaded (1-sample) posterior_samples_ntc.
         o_x_ntc = float(torch.quantile(
             cis_modality.posterior_samples_ntc['o_x'].float().flatten(), 0.5).item())
+        if not (np.isfinite(o_x_ntc) and o_x_ntc > 0):
+            # fit_ntc() stores NaN overdispersion for features it excluded (e.g. a cis
+            # gene with all-zero NTC counts); left unchecked, phi = 1/o_x^2 makes every
+            # x_obs log-likelihood NaN and SVI dies at step 0 with an opaque error.
+            raise ValueError(
+                f"fit_cis: the technical fit has no usable overdispersion for cis gene "
+                f"'{self.model.cis_gene}' (o_x = {o_x_ntc}). fit_ntc() most likely excluded it "
+                f"from fitting, e.g. because it has zero counts (or zero variance) in the NTC "
+                f"cells, so its overdispersion can't be estimated and fit_cis can't run. "
+                f"force=True does not bypass this."
+            )
         print(f"[INFO] fit_cis: using technical o_x = {o_x_ntc:.4f} (phi = {1/o_x_ntc**2:.2f})")
 
         # Compute guide-level means and MADs.
