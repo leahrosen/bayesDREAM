@@ -1,392 +1,297 @@
-# Multi-Modal bayesDREAM Quick Start
+# Multi-modal quick start
 
-## Installation
+This guide shows how to combine gene expression with other measurements in
+bayesDREAM. You will create a model with a gene as the cis feature, add a
+second modality, and fit trans effects separately for each modality.
 
-```bash
-# Navigate to repository
-cd bayesDREAM_forClaude
+For installation and a gene-only introduction, start with the
+[README](../README.md) and [installation guide](../INSTALLATION.md).
 
-# Install in development mode
-pip install -e .
-```
+## How the pieces fit together
 
-**Note**: Splicing analysis is now implemented in pure Python - no R dependencies required!
+A **modality** is a collection of measurements, its feature annotations, and
+the distribution used to model them. For example, gene counts and continuous
+splicing scores can be two modalities in the same model.
 
-## Basic Usage
+The primary modality defines the cis feature and must contain negative
+binomial count data. When you select a cis gene, bayesDREAM extracts it into
+a separate `cis` modality; the primary `gene` modality contains the remaining
+features. Additional modalities do not automatically get a cis feature.
 
-### 1. Gene Expression Only (Original Workflow)
+The usual fitting sequence is:
+
+1. Define technical groups and run `fit_ntc()` for the primary modality.
+2. Run `fit_ntc(modality_name=...)` for each additional modality you want to fit.
+3. Run `fit_cis()` once for the cis feature.
+4. Run `fit_trans()` separately for each modality of interest.
+
+Adding a modality alone does **not** fit it. Each modality stores its own NTC
+and trans results; the cis fit supplies the shared cis-expression input.
+Fitting can take time and memory, so plan larger analyses with the
+[memory guide](MEMORY_REQUIREMENTS.md).
+
+## Example: gene counts and continuous scores
+
+This example expects three CSV files:
+
+| File | Contents |
+|---|---|
+| `cell_metadata.csv` | One row per cell, with `cell`, `guide`, `target`, `sum_factor`, and `cell_line` columns. Label non-targeting controls `ntc`. |
+| `gene_counts.csv` | Raw gene counts, with genes in rows and cell IDs in columns. Include the cis gene `GFI1B`. |
+| `scores.csv` | Continuous feature scores, with features in rows and cell IDs in columns. |
+
+Use your own cis gene and technical grouping column in place of `GFI1B` and
+`cell_line`. The CSV examples use the first column as the feature index.
+Feature metadata is optional for the primary gene counts; provide it if you
+need to map identifiers to gene names.
 
 ```python
-from bayesDREAM import bayesDREAM
 import pandas as pd
+from bayesDREAM import bayesDREAM
 
-# Load data
-meta = pd.read_csv('meta.csv')
-gene_counts = pd.read_csv('gene_counts.csv', index_col=0)
-gene_meta = pd.read_csv('gene_meta.csv')  # Optional: gene annotations
+meta = pd.read_csv("cell_metadata.csv")
+gene_counts = pd.read_csv("gene_counts.csv", index_col=0)
+scores = pd.read_csv("scores.csv", index_col=0)
 
-# Create model (exactly like original bayesDREAM)
 model = bayesDREAM(
     meta=meta,
     counts=gene_counts,
-    feature_meta=gene_meta,  # Optional: gene, gene_name, gene_id
-    cis_gene='GFI1B',
-    guide_covariates=['cell_line'],
-    output_dir='./output',
-    label='my_run'
+    cis_gene="GFI1B",
+    output_dir="./results",
+    label="genes_and_scores",
 )
 
-# Run 3-step pipeline
-model.set_technical_groups(['cell_line'])
-model.fit_ntc(sum_factor_col='sum_factor')
-model.fit_cis(sum_factor_col='sum_factor')
-model.fit_trans(sum_factor_col='sum_factor_adj', function_type='additive_hill')
-```
-
-### 2. Adding Splicing Data
-
-```python
-from bayesDREAM import bayesDREAM
-import pandas as pd
-
-# Load data
-meta = pd.read_csv('meta.csv')
-gene_counts = pd.read_csv('gene_counts.csv', index_col=0)
-sj_counts = pd.read_csv('SJ_counts.csv', index_col=0)
-sj_meta = pd.read_csv('SJ_meta.csv')
-
-# Create model
-model = bayesDREAM(
-    meta=meta,
-    counts=gene_counts,
-    feature_meta=gene_meta,  # Optional: provide gene annotations
-    cis_gene='GFI1B',
-    guide_covariates=['cell_line'],
-    output_dir='./output',
-    label='with_splicing'
+# Add the continuous measurements as a normal-distributed modality.
+model.add_custom_modality(
+    name="scores",
+    counts=scores,
+    feature_meta=pd.DataFrame({"feature": scores.index}),
+    distribution="normal",
 )
 
-# Add splicing modalities
-model.add_splicing_modality(
-    sj_counts=sj_counts,
-    sj_meta=sj_meta,
-    splicing_types=['sj', 'donor', 'acceptor', 'exon_skip'],
-    min_cell_total=1,
-    min_total_exon=2
-)
-
-# Check what was added
 print(model.list_modalities())
-# Output:
-#   modality           distribution  n_features  n_cells  n_categories  is_primary
-# 0 gene               negbinom      1000        500      NaN           True
-# 1 splicing_sj        binomial      200         500      NaN           False
-# 2 splicing_donor     multinomial   50          500      8.0           False
-# 3 splicing_acceptor  multinomial   45          500      6.0           False
-# 4 splicing_exon_skip binomial      20          500      NaN           False
 
-# Run pipeline (operates on gene modality)
-model.set_technical_groups(['cell_line'])
-model.fit_ntc(sum_factor_col='sum_factor')
-model.fit_cis(sum_factor_col='sum_factor')
-model.fit_trans(sum_factor_col='sum_factor_adj', function_type='additive_hill')
+# Fit technical variation separately for genes and scores.
+model.set_technical_groups(["cell_line"])
+model.fit_ntc(sum_factor_col="sum_factor")
+model.fit_ntc(modality_name="scores", sum_factor_col=None)
 
-# Access splicing data
-donor_mod = model.get_modality('splicing_donor')
-print(f"Donor sites: {donor_mod.dims['n_features']}")
-print(f"Metadata columns: {donor_mod.feature_meta.columns.tolist()}")
-print(donor_mod.feature_meta.head())
-```
+# Adjust gene size factors and fit the shared cis expression.
+model.adjust_ntc_sum_factor(covariates=["cell_line"])
+model.fit_cis(sum_factor_col="sum_factor_adj")
 
-### 3. Adding Transcript Data
-
-```python
-# Add transcript counts only (negative binomial)
-model.add_transcript_modality(
-    transcript_counts=tx_counts,     # transcripts × cells
-    transcript_meta=tx_meta,         # must have: transcript_id + (gene/gene_name/gene_id)
-    modality_types='counts'
+# Fit gene and score responses separately.
+model.fit_trans(
+    sum_factor_col="sum_factor_adj",
+    function_type="additive_hill",
+)
+model.fit_trans(
+    modality_name="scores",
+    sum_factor_col=None,
+    function_type="single_hill",
 )
 
-# Add isoform usage only (multinomial - proportions within gene)
+model.save_ntc_fit()
+model.save_cis_fit()
+model.save_trans_fit()
+```
+
+`sum_factor_adj` is created by `adjust_ntc_sum_factor()` for the primary
+count modality; it is not assumed to exist in the input CSV. Normal scores
+do not use count size factors, so the example passes `sum_factor_col=None`.
+The default trans fit samples from the cis posterior, so run `fit_cis()`
+before fitting trans effects.
+
+The input tables need not have identical cell order. For a custom DataFrame,
+columns identify cells: cells outside the model are dropped, and model cells
+absent from the DataFrame are excluded from that modality. Ensure the
+remaining cells include suitable NTCs for the technical groups you fit.
+
+**Check retained continuous features:** the current modality initialization
+also filters normal and Student-t features whose sum across retained cells is
+below 1, even if they vary. This can remove centered or negative-valued
+scores. Inspect `model.get_modality("scores").feature_meta` before fitting;
+NTC fitting can apply further filtering.
+
+## Add other modalities
+
+The following recipes assume you have already created `model` as above. Each
+recipe requires its own prepared data. After adding a modality, fit its NTC
+and trans models as described below.
+
+### Transcripts
+
+Transcript counts are a table of transcripts by cells. `transcript_meta`
+must contain a `transcript_id` column matching the count-table row IDs and
+one of `gene`, `gene_name`, or `gene_id`.
+
+```python
+tx_counts = pd.read_csv("transcript_counts.csv", index_col=0)
+tx_meta = pd.read_csv("transcript_metadata.csv")
+
 model.add_transcript_modality(
     transcript_counts=tx_counts,
     transcript_meta=tx_meta,
-    modality_types='usage'
-)
-
-# Add BOTH in one call
-model.add_transcript_modality(
-    transcript_counts=tx_counts,
-    transcript_meta=tx_meta,
-    modality_types=['counts', 'usage'],
-    counts_name='transcript_counts',   # optional custom name
-    usage_name='transcript_usage'      # optional custom name
+    modality_types=["counts", "usage"],
 )
 ```
 
-### 4. Adding Custom Modalities
+This adds `transcript_counts` (negative binomial, one feature per transcript)
+and `transcript_usage` (multinomial isoform usage, grouped by gene). Choose
+`modality_types="counts"` or `"usage"` if you only need one. The count
+modality needs its own size factors before fitting; see
+[size factors for additional count modalities](#size-factors-for-additional-count-modalities).
+
+### ATAC-seq
+
+ATAC input contains region counts by cell. `region_meta` must have
+`region_id`, `region_type`, `chrom`, `start`, `end`, and `gene` columns;
+`region_type` is `promoter`, `gene_body`, or `distal`. Promoter and gene-body
+regions require an associated gene. Metadata rows must be in the same order
+as the rows of the count table.
 
 ```python
-# SpliZ scores (normal distribution)
-spliz_scores = pd.read_csv('spliz_scores.csv', index_col=0)
-gene_meta = pd.DataFrame({'gene': spliz_scores.index})
+atac_counts = pd.read_csv("atac_counts.csv", index_col=0)
+region_meta = pd.read_csv("atac_metadata.csv")
+
+model.add_atac_modality(
+    atac_counts=atac_counts,
+    region_meta=region_meta,
+)
+```
+
+The default name is `atac`, and its counts use a negative binomial
+distribution. With the gene-based model above, this adds ATAC as a trans
+modality; it does not replace the existing cis gene. Supply ATAC-specific
+size factors before fitting it.
+
+### Prepared splicing data
+
+Splicing quantities must be prepared outside bayesDREAM. Add them with
+`add_custom_modality()`: binomial data need numerator and denominator counts;
+multinomial data need a feature-by-cell-by-category count array.
+`add_splicing_modality()` is no longer available.
+
+For example, to add prepared exon inclusion and total counts:
+
+```python
+inclusion = pd.read_csv("exon_inclusion.csv", index_col=0)
+total = pd.read_csv("exon_total.csv", index_col=0)
+total = total.loc[inclusion.index, inclusion.columns]
+exon_meta = pd.DataFrame({"feature": inclusion.index})
 
 model.add_custom_modality(
-    name='spliz',
-    counts=spliz_scores,
-    feature_meta=gene_meta,
-    distribution='normal'
+    name="exon_skip",
+    counts=inclusion,
+    feature_meta=exon_meta,
+    distribution="binomial",
+    denominator=total,
 )
 ```
 
-### 5. Distribution-Flexible Fitting
+The numerator and denominator must refer to the same features and cells in
+the same order; the denominator must represent total counts, not a
+precomputed proportion. See the [splicing loader guide](SPLICING_LOADER_GUIDE.md)
+for prepared input layouts and examples for donor and acceptor usage.
+
+### Size factors for additional count modalities
+
+Secondary negative-binomial modalities, such as ATAC or transcript counts,
+need their own cell-indexed `sum_factors` DataFrame **before** `fit_ntc()` or
+`fit_trans()`. Calculate appropriate size factors for that modality upstream;
+the gene size factors are not automatically copied to it.
+
+For example, if `atac_size_factors.csv` contains `cell` and `sum_factor`:
 
 ```python
-# Fit with different distributions using the same model
-from bayesDREAM import bayesDREAM
-
-# Example 1: Gene counts (negbinom) - DEFAULT
-model = bayesDREAM(meta=meta, counts=gene_counts, cis_gene='GFI1B', guide_covariates=['cell_line'])
-model.set_technical_groups(['cell_line'])
-model.fit_ntc(sum_factor_col='sum_factor', distribution='negbinom')
-model.fit_trans(sum_factor_col='sum_factor_adj', distribution='negbinom', function_type='additive_hill')
-
-# Example 2: Continuous measurements (normal) - e.g., SpliZ scores
-model = bayesDREAM(meta=meta, counts=spliz_scores, modality_name='spliz',
-                   cis_gene='GFI1B', guide_covariates=['cell_line'])
-model.set_technical_groups(['cell_line'])
-model.fit_ntc(distribution='normal')
-model.fit_trans(distribution='normal', function_type='polynomial')
-
-# Example 3: Exon skipping PSI (binomial)
-model = bayesDREAM(meta=meta, counts=inclusion_counts, modality_name='exon_skip',
-                   cis_gene='GFI1B', guide_covariates=['cell_line'])
-model.fit_trans(distribution='binomial', denominator=total_counts, function_type='single_hill')
-
-# Example 4: Donor usage (multinomial)
-model = bayesDREAM(meta=meta, counts=donor_usage_3d, modality_name='donor_usage',
-                   cis_gene='GFI1B', guide_covariates=['cell_line'])
-model.fit_trans(distribution='multinomial', function_type='additive_hill')
+atac = model.get_modality("atac")
+atac_sf = pd.read_csv("atac_size_factors.csv").set_index("cell")
+atac.sum_factors = atac_sf.loc[atac.cell_names, ["sum_factor"]]
 ```
 
-## Required Data Formats
+Use a unique index and finite, positive factors for every retained modality
+cell. Replace `"atac"` with `"transcript_counts"` and use the corresponding
+size factors for transcript counts.
 
-### Cell Metadata (`meta.csv`)
-Required columns:
-- `cell`: Cell barcode/ID
-- `guide`: Guide RNA ID
-- `target`: Target gene (use 'ntc' for non-targeting controls)
-- `sum_factor`: Size factor for normalization
-- `cell_line`: Cell line (or other covariates)
+## Fit an added modality
 
-Optional columns:
-- `lane`: Sequencing lane (for batch effects)
-- Any other covariates for `guide_covariates`
+First call `set_technical_groups()` and fit the primary NTC and cis models,
+as in the complete example. Then run one NTC fit and one trans fit for each
+added modality. For example:
 
-### Gene Counts (`gene_counts.csv`)
-- Rows: Genes
-- Columns: Cell barcodes (matching `meta.cell`)
-- Values: Raw counts (integers)
-
-### Gene Metadata (`gene_meta.csv`) - Optional but Recommended
-- Rows: Genes (matching `gene_counts` rows)
-- Recommended columns:
-  - `gene`: Primary gene identifier
-  - `gene_name`: Gene symbol (e.g., "GFI1B")
-  - `gene_id`: Ensembl gene ID (e.g., "ENSG00000168243")
-- Can use index as gene identifier if named
-- If not provided, minimal metadata will be created from counts.index
-- Enables gene-level annotations for downstream analysis
-
-### Splice Junction Metadata (`SJ_meta.csv`)
-Required columns:
-- `coord.intron`: Junction ID (e.g., "chr1:12345:67890:+")
-- `chrom`: Chromosome
-- `intron_start`: Junction start coordinate
-- `intron_end`: Junction end coordinate
-- `strand`: Strand ('+', '-', 1, or 2)
-- `gene_name_start`: Gene name at start of junction
-- `gene_name_end`: Gene name at end of junction
-
-Optional columns (for Ensembl ID support):
-- `gene_id_start`: Ensembl gene ID at start of junction
-- `gene_id_end`: Ensembl gene ID at end of junction
-
-### Splice Junction Counts (`SJ_counts.csv`)
-- Rows: Junction IDs (matching `SJ_meta.coord.intron`)
-- Columns: Cell barcodes (matching `meta.cell`)
-- Values: Read counts
-
-### Transcript Metadata (`tx_meta.csv`)
-Required columns:
-- `transcript_id`: Transcript ID (matching row names in transcript counts)
-- Gene identifier (one of):
-  - `gene`: Gene name or ID
-  - `gene_name`: Gene symbol
-  - `gene_id`: Ensembl gene ID
-
-## Working with Modalities
-
-### List All Modalities
 ```python
-df = model.list_modalities()
-print(df)
-```
-
-### Access Specific Modality
-```python
-mod = model.get_modality('splicing_donor')
-print(mod)  # Modality(name='splicing_donor', distribution='multinomial', ...)
-
-# Get counts as numpy array
-counts = mod.counts  # 3D array: (donors, cells, acceptors)
-
-# Get counts as torch tensor
-tensor = mod.to_tensor(device=model.device)
-
-# Get feature metadata
-meta = mod.feature_meta
-print(meta.columns)  # ['chrom', 'strand', 'donor', 'acceptors', 'n_acceptors', ...]
-```
-
-### Subset Modality
-```python
-# Subset to specific features
-subset = mod.get_feature_subset(['feature1', 'feature2', 'feature3'])
-
-# Subset to specific cells
-subset = mod.get_cell_subset(['cell1', 'cell2', 'cell3'])
-```
-
-## Understanding Distributions
-
-| Distribution | Use Case | Data Shape | Example |
-|--------------|----------|-----------|---------|
-| `negbinom` | Count data | 2D: (features, cells) | Gene counts, transcript counts |
-| `multinomial` | Proportional usage | 3D: (features, cells, categories) | Donor usage, isoform usage |
-| `binomial` | Binary outcomes | 2D: (features, cells) + denominator | SJ counts (with gene denominator), Exon skipping PSI |
-| `normal` | Continuous scores | 2D: (features, cells) | SpliZ scores |
-| `studentt` | Heavy-tailed continuous | 2D: (features, cells) | Robust SpliZ scores |
-
-### Splicing Modality Types
-
-| Type | Description | Distribution | Output |
-|------|-------------|--------------|--------|
-| `sj` | Raw splice junction counts | binomial | SJ reads / gene expression (per-junction) |
-| `donor` | Donor usage | multinomial | Which acceptor for each donor (5'SS) |
-| `acceptor` | Acceptor usage | multinomial | Which donor for each acceptor (3'SS) |
-| `exon_skip` | Exon skipping | binomial | Inclusion reads / total reads (cassette exons) |
-
-## Common Workflows
-
-### Workflow 1: Genes + Splicing
-```python
-# 1. Create model with genes
-model = bayesDREAM(meta=meta, counts=gene_counts, cis_gene='GFI1B',
-                   guide_covariates=['cell_line'])
-
-# 2. Add splicing (all types including raw SJ counts)
-model.add_splicing_modality(
-    sj_counts=sj_counts,
-    sj_meta=sj_meta,
-    splicing_types=['sj', 'donor', 'acceptor', 'exon_skip']
+# Negative binomial: requires the modality's own sum_factors.
+model.fit_ntc(modality_name="atac", sum_factor_col="sum_factor")
+model.fit_trans(
+    modality_name="atac",
+    sum_factor_col="sum_factor",
+    function_type="single_hill",
 )
 
-# 3. Run pipeline
-model.set_technical_groups(['cell_line'])
-model.fit_ntc(sum_factor_col='sum_factor')
-model.fit_cis(sum_factor_col='sum_factor')
-model.fit_trans(sum_factor_col='sum_factor_adj', function_type='additive_hill')
-
-# 4. Analyze splicing
-sj_mod = model.get_modality('splicing_sj')  # Raw SJ counts
-donor_mod = model.get_modality('splicing_donor')  # Donor usage
-# ... downstream analysis ...
+# Binomial: uses the denominator stored when the modality was added.
+model.fit_ntc(modality_name="exon_skip", sum_factor_col=None)
+model.fit_trans(
+    modality_name="exon_skip",
+    sum_factor_col=None,
+    function_type="single_hill",
+    min_denominator=3,
+)
 ```
 
-### Workflow 2: Genes + Transcripts + Splicing
+These are separate examples: add and prepare `atac` or `exon_skip` before
+running its calls. For multinomial modalities, use the same fitting pattern
+as the binomial example, but set `modality_name` to your multinomial modality.
+Both binomial and multinomial trans fits require `min_denominator`; choose a
+coverage threshold appropriate to your data (`0` disables this filtering).
+The modality's distribution and binomial denominator are detected
+automatically.
+
+## Inspect and save results
+
 ```python
-# 1. Create model
-model = bayesDREAM(meta=meta, counts=gene_counts, cis_gene='GFI1B',
-                   guide_covariates=['cell_line'])
-
-# 2. Add transcripts (both counts and usage)
-model.add_transcript_modality(
-    transcript_counts=tx_counts,
-    transcript_meta=tx_meta,
-    modality_types=['counts', 'usage']
-)
-
-# 3. Add splicing
-model.add_splicing_modality(sj_counts, sj_meta, ['sj', 'exon_skip'])
-
-# 4. Run pipeline
-model.set_technical_groups(['cell_line'])
-model.fit_ntc(sum_factor_col='sum_factor')
-model.fit_cis(sum_factor_col='sum_factor')
-model.fit_trans(sum_factor_col='sum_factor_adj', function_type='polynomial')
-
-# 5. Compare modalities
 print(model.list_modalities())
-gene_mod = model.get_modality('gene')
-tx_counts_mod = model.get_modality('transcript_counts')
-tx_usage_mod = model.get_modality('transcript_usage')
-exon_mod = model.get_modality('splicing_exon_skip')
+
+scores_mod = model.get_modality("scores")
+print(scores_mod.dims)
+print(scores_mod.feature_meta.head())
+print(scores_mod.posterior_samples_ntc.keys())
+print(scores_mod.posterior_samples_trans.keys())
+
+# Optional: export a feature-level trans summary for this modality.
+model.save_trans_summary(modality_name="scores")
 ```
 
-### Workflow 3: Custom Negbinom Modality
-```python
-# Use custom modality name for primary modality
-model = bayesDREAM(
-    meta=meta,
-    counts=my_custom_counts,
-    modality_name='my_custom_negbinom',  # Custom name instead of 'gene'
-    cis_feature='feature_123',           # Use cis_feature for non-gene modalities
-    guide_covariates=['cell_line']
-)
+`list_modalities()` returns a table of modalities, dimensions, and fit status.
+The posterior dictionaries are available after the corresponding fits;
+`model.posterior_samples_trans` refers to the primary modality, not every
+modality. `save_ntc_fit()` and `save_trans_fit()` save available modality
+results; pass `modalities=[...]` to select specific ones. See the
+[data access guide](DATA_ACCESS.md), [save/load guide](SAVE_LOAD_GUIDE.md),
+and [summary export guide](SUMMARY_EXPORT_GUIDE.md) for details.
 
-# Add additional custom modalities
-model.add_custom_modality(
-    name='spliz',
-    counts=spliz_scores,
-    feature_meta=pd.DataFrame({'gene': spliz_scores.index}),
-    distribution='normal'
-)
-```
+## Data formats and common problems
 
-## Troubleshooting
+| Distribution | Input | Example |
+|---|---|---|
+| `negbinom` | 2D features × cells, with size factors | Gene, transcript, or ATAC counts |
+| `normal` / `studentt` | 2D features × cells | Continuous scores |
+| `binomial` | 2D numerator and matching denominator counts | Exon inclusion / total reads |
+| `multinomial` | 3D features × cells × categories | Isoform or splice-site usage |
 
-### Issue: "Cannot subset by name: feature_names not available"
-**Solution**: Provide a DataFrame instead of numpy array, or create Modality with explicit feature names
+- **Missing modality or features:** check `model.list_modalities()` and the
+  modality's `feature_meta`. Loading can filter features for low totals or
+  zero variation, including continuous scores as noted above.
+- **Missing technical fit:** run `fit_ntc(modality_name=...)` for the
+  modality before `fit_trans()`.
+- **Missing size factors:** assign a cell-indexed `sum_factors` table to each
+  additional negative-binomial modality, and use the correct column name.
+- **Cell or feature mismatch:** check that cell IDs match, feature metadata
+  rows correspond to count rows, and binomial numerator and denominator have
+  matching shapes and ordering. For NumPy arrays, pass `cell_names` explicitly
+  rather than relying on an assumed order.
+- **Binomial or multinomial trans fit asks for `min_denominator`:** provide a
+  threshold appropriate to the data, including `0` for no coverage filtering.
 
-### Issue: "Modality 'xyz' not found"
-**Solution**: Check `model.list_modalities()` to see available modalities
-
-### Issue: "feature_meta has X rows but counts has Y features"
-**Solution**: Ensure feature_meta index/length matches the feature dimension of counts
-
-### Issue: "binomial distribution requires denominator"
-**Solution**: For binomial (exon skipping), provide both counts and denominator arrays
-
-## Examples
-
-See `tests/` directory for complete working examples covering:
-1. Gene expression modeling
-2. Genes + transcripts
-3. Genes + splicing
-4. Custom modalities (SpliZ)
-5. Pre-constructed modalities
-6. Subsetting operations
-
-## Key Features
-
-✅ **Distribution-Flexible Fitting**: `fit_ntc()` and `fit_trans()` support all 5 distributions (negbinom, normal, studentt, binomial, multinomial)
-
-✅ **Cell-Line Covariate Effects**: Distribution-specific handling (multiplicative for negbinom, additive for normal/studentt, logit-scale for binomial)
-
-✅ **Optional Sum Factors**: `sum_factor_col` parameter defaults to `None` (only required for negbinom)
-
-For more details, see:
-- `CLAUDE.md`: Full architecture documentation
-- `docs/API_REFERENCE.md`: Complete API reference
+For further fitting choices and interpretation, see the
+[trans fitting guide](FIT_TRANS_GUIDE.md) and [API reference](API_REFERENCE.md).
+For multiple guides per cell, see the [high-MOI guide](HIGH_MOI_GUIDE.md).
