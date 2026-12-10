@@ -42,10 +42,6 @@ Comprehensive documentation for the bayesDREAM multi-modal Bayesian framework.
 See the `examples/` directory in the repository root for practical usage examples:
 - `examples/multimodal_example.py` - Comprehensive multi-modal workflow
 
-## Archive
-
-Historical documentation from previous development phases is available in the **[archive/](archive/)** directory. These documents are kept for reference but may contain outdated information. Always refer to the current documentation above.
-
 ## Additional Resources
 
 - Main repository: https://github.com/leahrosen/bayesDREAM
