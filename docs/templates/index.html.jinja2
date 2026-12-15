@@ -1,0 +1,11 @@
+{% extends "module.html.jinja2" %}
+{% set module = all_modules["overview"] %}
+
+{% block module_list_link %}
+    <h2>Available Modules</h2>
+    <ul>
+        {% for name in all_modules if name != "overview" %}
+            <li><a href="{{ name.replace('.', '/') }}.html">{{ name }}</a></li>
+        {% endfor %}
+    </ul>
+{% endblock %}

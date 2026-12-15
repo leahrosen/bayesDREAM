@@ -1,0 +1,11 @@
+{% extends "default/module.html.jinja2" %}
+
+{% block module_info %}
+    {% if module.modulename in ["overview", "installation", "quickstart", "fit_trans", "high_moi", "splicing_data", "plotting", "data_access", "save_load", "summary_export"] %}
+        <section class="module-info">
+            {{ docstring(module) }}
+        </section>
+    {% else %}
+        {{ super() }}
+    {% endif %}
+{% endblock %}
