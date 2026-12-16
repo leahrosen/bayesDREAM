@@ -94,7 +94,7 @@ size-factor shifts relative to NTC controls. Change `"cell_line"` to a
 technical grouping column in your metadata, and set `cis_gene` to the target
 feature in your data. If your counts use IDs instead of gene symbols, provide
 `feature_meta` to map those IDs. Model fitting can take time and memory,
-especially for large datasets; see the resource guides below.
+especially for large datasets.
 
 ## Where to go next
 
@@ -108,14 +108,14 @@ especially for large datasets; see the resource guides below.
   per cell
 - [Trans fitting guide](docs/FIT_TRANS_GUIDE.md) — dose-response functions and
   fitting choices
+- [Plotting guide](docs/PLOTTING_GUIDE.md) — visualize data and fitted results
 - [Data access guide](docs/DATA_ACCESS.md) — inspect fitted parameters and
   posterior samples
 - [Save/load guide](docs/SAVE_LOAD_GUIDE.md) — save and resume pipeline stages
 - [Summary export guide](docs/SUMMARY_EXPORT_GUIDE.md) — export results for
   downstream analysis
-- [API reference](docs/API_REFERENCE.md) — methods and parameters
-- [HPC job generation](docs/SLURM_JOB_GENERATOR.md) and
-  [memory planning](docs/MEMORY_REQUIREMENTS.md) — plan larger runs
+- [Manual API reference](docs/API_REFERENCE.md) — methods and parameters;
+  some entries are out of date, please refer to the online API documentation instead.
 
 The repository also includes small datasets in [`toydata/`](toydata/) and
 example workflows in [`examples/`](examples/).

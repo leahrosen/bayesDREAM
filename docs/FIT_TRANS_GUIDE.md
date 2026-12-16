@@ -514,11 +514,7 @@ interpreting a curve beyond the range of cis expression observed in the data.
 
 ## Related Documentation
 
-- **[API_REFERENCE.md](API_REFERENCE.md)** - Complete API documentation
+- **[API_REFERENCE.md](API_REFERENCE.md)** - Manual API reference (some entries are out of date)
 - **[QUICKSTART_MULTIMODAL.md](QUICKSTART_MULTIMODAL.md)** - Quick start guide
 - **[SUMMARY_EXPORT_GUIDE.md](SUMMARY_EXPORT_GUIDE.md)** - Feature-wise effect summaries and plots
-- **[HILL_FUNCTION_PRIORS.md](HILL_FUNCTION_PRIORS.md)** - Hill-function prior details
-- **[BAYESIAN_FDR.md](BAYESIAN_FDR.md)** - Dependence and false-discovery summaries
-- **[FIT_TRANS_DESIGN_DECISIONS.md](FIT_TRANS_DESIGN_DECISIONS.md)** - Trans-model design notes
 - **[DATA_ACCESS.md](DATA_ACCESS.md)** - Accessing posterior samples
-- **[ARCHITECTURE.md](ARCHITECTURE.md)** - Trans fitting implementation details

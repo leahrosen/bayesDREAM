@@ -259,8 +259,6 @@ python /path/to/your_workflow.py
 
 Remove the GPU request and activate the CPU environment for a CPU job.
 Resource values above are examples, not recommendations for every dataset.
-See the [SLURM job generator guide](docs/SLURM_JOB_GENERATOR.md) and
-[memory requirements guide](docs/MEMORY_REQUIREMENTS.md) for planning.
 
 ## Apptainer
 
@@ -315,7 +313,7 @@ hardware and verify the build again.
 
 These are runtime resource issues rather than necessarily installation
 failures. Check your job's RAM and GPU memory allocation and review fitting
-and batching options in the [memory guide](docs/MEMORY_REQUIREMENTS.md).
+and batching options.
 Large datasets can require substantially more resources than the examples
 in this guide.
 

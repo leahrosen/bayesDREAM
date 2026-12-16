@@ -27,8 +27,7 @@ The usual fitting sequence is:
 
 Adding a modality alone does **not** fit it. Each modality stores its own NTC
 and trans results; the cis fit supplies the shared cis-expression input.
-Fitting can take time and memory, so plan larger analyses with the
-[memory guide](MEMORY_REQUIREMENTS.md).
+Fitting can take time and memory, especially for larger analyses.
 
 ## Example: gene counts and continuous scores
 

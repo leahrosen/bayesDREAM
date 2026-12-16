@@ -2,10 +2,49 @@
 {% set module = all_modules["overview"] %}
 
 {% block module_list_link %}
-    <h2>Available Modules</h2>
+    {% set sections = [
+        ("Start here", [
+            ("installation", "Installation"),
+            ("quickstart", "Multi-modal quick start")
+        ]),
+        ("Workflows", [
+            ("fit_trans", "Trans fitting"),
+            ("high_moi", "High-MOI"),
+            ("splicing_data", "Splicing data"),
+            ("plotting", "Plotting")
+        ]),
+        ("Results", [
+            ("data_access", "Data access"),
+            ("save_load", "Save and load"),
+            ("summary_export", "Summary export")
+        ])
+    ] %}
+    {% set known = namespace(names=["overview"]) %}
+    {% for heading, pages in sections %}
+        {% set known.names = known.names + (pages | map(attribute=0) | list) %}
+        <h2>{{ heading }}</h2>
+        <ul>
+            {% for name, title in pages if name in all_modules %}
+                <li><a href="{{ name.replace('.', '/') }}.html">{{ title }}</a></li>
+            {% endfor %}
+        </ul>
+    {% endfor %}
+    <h2>API reference</h2>
     <ul>
-        {% for name in all_modules if name != "overview" %}
+        {% for name in all_modules if name == "bayesDREAM" or name.startswith("bayesDREAM.") %}
             <li><a href="{{ name.replace('.', '/') }}.html">{{ name }}</a></li>
         {% endfor %}
     </ul>
+    {% set other = namespace(names=[]) %}
+    {% for name in all_modules if name not in known.names and name != "bayesDREAM" and not name.startswith("bayesDREAM.") %}
+        {% set other.names = other.names + [name] %}
+    {% endfor %}
+    {% if other.names %}
+        <h2>Other pages</h2>
+        <ul>
+            {% for name in other.names %}
+                <li><a href="{{ name.replace('.', '/') }}.html">{{ name }}</a></li>
+            {% endfor %}
+        </ul>
+    {% endif %}
 {% endblock %}
