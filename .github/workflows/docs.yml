@@ -1,0 +1,58 @@
+name: website
+
+# build the documentation whenever there are new commits on main
+on:
+  push:
+    branches:
+      - main
+
+# security: restrict permissions for CI jobs.
+permissions:
+  contents: read
+
+jobs:
+  # Build the documentation and upload the static HTML files as an artifact.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      # ADJUST THIS: install all dependencies (including pdoc)
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+          pip install pdoc
+      # build your documentation into docs/.
+      - name: Build documentation
+        run: |
+          python -m pdoc --docformat numpy -t docs/templates -o docs/api-generated \
+            ./docs/modules/overview.py ./docs/modules/installation.py ./docs/modules/quickstart.py \
+            ./docs/modules/fit_trans.py ./docs/modules/high_moi.py ./docs/modules/splicing_data.py \
+            ./docs/modules/plotting.py ./docs/modules/data_access.py ./docs/modules/save_load.py \
+            ./docs/modules/summary_export.py bayesDREAM.model bayesDREAM.modality \
+            bayesDREAM.plotting.xy_plots bayesDREAM.plotting.diagnostics bayesDREAM.simulation
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/api-generated
+
+  # Deploy the artifact to GitHub pages.
+  # This is a separate job so that only actions/deploy-pages has the necessary permissions.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
