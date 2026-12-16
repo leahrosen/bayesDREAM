@@ -1028,7 +1028,13 @@ class NTCFitter(FitterBase):
         else:
             raise ValueError(f"Unexpected number of dimensions: {counts_ntc_array.ndim}")
 
-        zero_count_mask = feature_sums_ntc == 0
+        if distribution in ('normal', 'studentt'):
+            # Continuous data on (-inf, inf): a sum of exactly 0 is not "no data"
+            # (e.g. centred/z-scored scores). Exclusion is decided by the
+            # no-finite-values / zero-variance check below instead.
+            zero_count_mask = np.zeros(len(feature_sums_ntc), dtype=bool)
+        else:
+            zero_count_mask = feature_sums_ntc == 0
         zero_std_mask = np.zeros(len(feature_sums_ntc), dtype=bool)
 
         # --- Per-group zero-count check for negbinom ---
@@ -1689,7 +1695,7 @@ class NTCFitter(FitterBase):
             # A prior memory-based auto-selection (IAF whenever estimated memory fit
             # the budget, which is almost always true at realistic gene counts)
             # silently exposed every user to this failure mode without them asking
-            # for IAF or knowing the risk -- see docs/SIMULATION_STUDY_PLAN.md's
+            # for IAF or knowing the risk -- see the bayesdream_analyses repository's simulation_study/STUDY_PLAN.md,
             # fit_ntc NaN diagnosis for the full trace.
             if distribution == 'negbinom':
                 # log2_alpha_y: (C-1) × T_fit

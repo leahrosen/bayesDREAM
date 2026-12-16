@@ -423,7 +423,7 @@ for gene in CANDIDATE_GENES:
 # `_do_warmup` is always `False`, so `niters` **is** the total step count,
 # with no extra phase-1 steps to add on top (unlike `additive_hill`, where
 # total steps = `niters` + a computed `warmup_steps`; see
-# `docs/SIMULATION_STUDY_PLAN.md` §7b for a real benchmark of that case).
+# `simulation_study/STUDY_PLAN.md` (bayesdream_analyses repository) §7b for a real benchmark of that case).
 #
 # **Caveat for the Dardel array job further below**: it calls the repo's
 # real `publication_runs/common/run_trans.py`, which only supports *eager*
@@ -684,7 +684,7 @@ def fit_and_summarise_trans(gene: str, niters: int, function_type: str = "single
 # process would report each gene's peak as the *cumulative* peak across all
 # of them). This time we also **time** the fit itself: `fit_trans()`'s cost
 # is genuinely per-iteration (unlike `fit_ntc()`/`fit_cis()`, whose cost is
-# dominated by fixed setup — see `docs/SIMULATION_STUDY_PLAN.md` §7b's real
+# dominated by fixed setup — see `simulation_study/STUDY_PLAN.md` (bayesdream_analyses repository) §7b's real
 # Dardel benchmark: `fit_trans` throughput measurably scales with core count,
 # 4-10 steps/s across 2-16 cores in that benchmark), so a short probe at a
 # small `niters_probe` gives a real steps/s rate you can extrapolate from —

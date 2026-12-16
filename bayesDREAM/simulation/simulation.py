@@ -284,7 +284,8 @@ def simulate_from_trans_summary(
         Per-cell raw cis gene counts, included unchanged as the cis gene row
         in the output matrix.
     cis_gene : str
-        Name of the cis gene (added as a row in the output count matrix).
+        Name of the cis gene (added as a row in the output count matrix). Must
+        not equal any feature name in ``trans_summary_df`` (raises otherwise).
     sim_sum_factor : array-like or float, optional
         Per-cell sum factors (default: 1.0).  **Only applied for negbinom.**
         For simulated data to align with ``plot_xy_data``, pass the same sum
@@ -847,6 +848,20 @@ def simulate_from_trans_summary(
     # Build output DataFrame                                                #
     # ------------------------------------------------------------------ #
     cells = meta['cell'].values if 'cell' in meta.columns else [f'cell_{i}' for i in range(n_cells)]
+
+    # Rows are keyed by name: a repeated feature name, or a feature named like
+    # the cis gene (e.g. the cis gene's own gene_velocity feature), would
+    # silently overwrite another row.
+    dup = pd.Index(gene_names)[pd.Index(gene_names).duplicated()].unique().tolist()
+    if dup:
+        raise ValueError(
+            f"trans_summary_df has repeated feature name(s) {dup[:10]}; each output "
+            f"row is keyed by feature name, so they would overwrite each other.")
+    if cis_gene in set(gene_names):
+        raise ValueError(
+            f"trans_summary_df has a feature named {cis_gene!r}, the same as cis_gene; "
+            f"the cis gene's counts row would overwrite that feature's simulated "
+            f"counts. Pass a cis_gene name that is not a feature name.")
 
     counts_dict = {}
     for i, gene in enumerate(gene_names):

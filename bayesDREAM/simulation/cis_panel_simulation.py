@@ -1,5 +1,5 @@
 """
-Cis-panel simulation for the single-Hill recovery study (docs/SIMULATION_STUDY_PLAN.md).
+Cis-panel simulation for the single-Hill recovery study (see simulation_study/STUDY_PLAN.md in the bayesdream_analyses repository).
 
 Simulates one "cell-design scenario": a synthetic cis gene + guide panel (mirrors
 _model_x's generative process) plus a large panel of trans genes spanning the

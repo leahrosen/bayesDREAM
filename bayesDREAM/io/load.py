@@ -431,7 +431,14 @@ def _reduce_posterior_samples(posterior: dict) -> dict:
     """
     reduced = {}
     for key, v in posterior.items():
-        if isinstance(v, torch.Tensor) and v.ndim >= 1 and v.shape[0] > 1:
+        if isinstance(v, torch.Tensor) and v.ndim >= 1 and v.shape[0] > 1 and v.numel() == 0:
+            # A sample axis but nothing per sample (e.g. per-technical-group
+            # parameters with a single group, shape [S, 0, T]): torch.quantile
+            # raises on empty input, so keep the same reduced shapes directly.
+            reduced[key] = v[:1]
+            reduced[f'{key}_lower'] = v[0]
+            reduced[f'{key}_upper'] = v[0]
+        elif isinstance(v, torch.Tensor) and v.ndim >= 1 and v.shape[0] > 1:
             v_float = v.float()
             # Use quantile(0.5) rather than torch's .median() for the point
             # estimate: torch.median() picks the lower of the two middle
