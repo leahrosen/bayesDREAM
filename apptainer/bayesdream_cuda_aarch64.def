@@ -1,0 +1,48 @@
+Bootstrap: docker
+From: condaforge/miniforge3:latest
+
+%labels
+    Author bayesDREAM Development Team
+    Description bayesDREAM CUDA container for Linux aarch64, including Grace Hopper
+
+%help
+    Build on a Linux aarch64 host, from the repository root:
+      apptainer build bayesdream_cuda_aarch64.sif apptainer/bayesdream_cuda_aarch64.def
+
+    Run on a GPU node:
+      apptainer exec --nv bayesdream_cuda_aarch64.sif python your_workflow.py
+
+%environment
+    export PATH=/opt/conda/envs/bayesdream/bin:$PATH
+    export LC_ALL=C.UTF-8
+    export LANG=C.UTF-8
+    export PYTHONUNBUFFERED=1
+    export OMP_NUM_THREADS=1
+    export OPENBLAS_NUM_THREADS=1
+    export MKL_NUM_THREADS=1
+    export NUMEXPR_NUM_THREADS=1
+
+%files
+    . /opt/bayesDREAM
+
+%post
+    set -eux
+    test "$(uname -m)" = aarch64
+
+    # Allow solving for CUDA when the build host has no GPU or NVIDIA driver.
+    CONDA_OVERRIDE_CUDA=12.6 conda create -y -n bayesdream \
+        --override-channels -c conda-forge \
+        python=3.11 pip pytorch-gpu=2.5.1 cuda-version=12.6
+
+    cd /opt/bayesDREAM
+    /opt/conda/envs/bayesdream/bin/python -m pip install --no-cache-dir -e . \
+        psutil pyyaml "statsmodels>=0.14"
+    /opt/conda/envs/bayesdream/bin/python -m pip check
+    conda clean -afy
+
+%runscript
+    cd /opt/bayesDREAM
+    exec "$@"
+
+%test
+    python -c "import platform, torch; from bayesDREAM import bayesDREAM; assert platform.machine() == 'aarch64'; assert torch.version.cuda is not None; print('bayesDREAM import ok; PyTorch CUDA:', torch.version.cuda)"

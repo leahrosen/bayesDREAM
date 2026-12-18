@@ -272,7 +272,8 @@ apptainer exec bayesdream_cpu.sif python -c "from bayesDREAM import bayesDREAM; 
 
 Building may require site-specific privileges or a configured remote builder.
 See the [Apptainer guide](apptainer/README.md) for running workflows, binding
-data directories, and using `--nv` or `--rocm` on GPU hosts.
+data directories, using `--nv` or `--rocm` on GPU hosts, and the separate
+Linux aarch64 CUDA recipe for Grace Hopper nodes.
 
 ## Troubleshooting
 

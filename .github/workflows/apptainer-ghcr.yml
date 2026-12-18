@@ -33,6 +33,11 @@ jobs:
             runner: ubuntu-latest
             def_file: apptainer/bayesdream_cuda.def
             sif_file: bayesdream_cuda.sif
+          - flavor: cuda
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            def_file: apptainer/bayesdream_cuda_aarch64.def
+            sif_file: bayesdream_cuda_aarch64.sif
           - flavor: rocm
             arch: amd64
             runner: ubuntu-latest
