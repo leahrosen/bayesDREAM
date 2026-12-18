@@ -40,11 +40,12 @@ setup(
         'scipy>=1.10.0',
         'pandas>=2.0.0',
         'scikit-learn>=1.3.0',  # Required for SplineTransformer and Ridge
-        'torch>=2.2.0',
+        'torch>=2.2.0,<2.16',
         'pyro-ppl>=1.9.0',
         'matplotlib>=3.7',
         'seaborn>=0.12',
         'adjustText>=1.0.0',  # Non-overlapping label placement for volcano plots
+        'statsmodels>=0.14.0',
         'h5py>=3.8.0',
     ],
     extras_require={

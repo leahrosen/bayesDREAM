@@ -39,7 +39,7 @@ From: python:3.11-slim
     # ROCm-enabled PyTorch wheels (ROCm 6.2 runtime)
     python -m pip install --no-cache-dir \
         --index-url https://download.pytorch.org/whl/rocm6.2 \
-        torch torchvision torchaudio
+        "torch>=2.2.0,<2.16" torchvision torchaudio
 
     # Install bayesDREAM dependencies
     python -m pip install --no-cache-dir \

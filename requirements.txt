@@ -8,11 +8,11 @@ pandas>=2.3.0
 
 # PyTorch (adjust based on your system)
 # For CPU-only:
-torch>=2.2.0
+torch>=2.2.0,<2.16
 # For GPU with CUDA 11.8:
-# torch>=2.2.0+cu118 --index-url https://download.pytorch.org/whl/cu118
+# torch>=2.2.0,<2.16 --index-url https://download.pytorch.org/whl/cu118
 # For GPU with CUDA 12.1:
-# torch>=2.2.0+cu121 --index-url https://download.pytorch.org/whl/cu121
+# torch>=2.2.0,<2.16 --index-url https://download.pytorch.org/whl/cu121
 
 # Probabilistic programming
 pyro-ppl>=1.9.0

@@ -60,13 +60,13 @@ dependencies:
 #
 # 4. Install PyTorch with ROCm support via pip:
 #    # For ROCm 6.2 (matches cluster setup):
-#    pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.2
+#    pip install "torch>=2.2.0,<2.16" torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.2
 #
 #    # For ROCm 6.1:
-#    # pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.1
+#    # pip install "torch>=2.2.0,<2.16" torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.1
 #
 #    # For ROCm 6.0:
-#    # pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.0
+#    # pip install "torch>=2.2.0,<2.16" torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.0
 #
 # 5. Install Pyro:
 #    pip install pyro-ppl

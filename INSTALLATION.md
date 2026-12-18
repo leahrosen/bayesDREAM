@@ -106,7 +106,7 @@ version. For example, the environment file lists the following ROCm 6.2
 installation; use it **only if your system supports that build**:
 
 ```bash
-python -m pip install torch --index-url https://download.pytorch.org/whl/rocm6.2
+python -m pip install "torch>=2.2.0,<2.16" --index-url https://download.pytorch.org/whl/rocm6.2
 python -m pip install . psutil
 ```
 
@@ -136,22 +136,21 @@ have one. It does not install R or Bioconductor.
 2. If using a GPU, install the matching PyTorch build first using the
    [PyTorch installation instructions](https://pytorch.org/get-started/locally/).
    A generic `pip install` may not select the build needed for your GPU.
+   Use PyTorch 2.2 or newer but below 2.16: Pyro currently imports
+   `torch.jit.script`, which PyTorch 2.16 removed.
 
 3. From the repository root, install the package:
 
    ```bash
-   python -m pip install . "statsmodels>=0.14" psutil
+   python -m pip install . psutil
    ```
 
    `setup.py` installs the declared core dependencies, including PyTorch and
-   Pyro if they are not already installed. The current package imports
-   `statsmodels` for diagnostic plotting, but it is not declared in
-   `setup.py`; the command above installs it explicitly. `psutil` enables
-   memory-aware NTC posterior batching; without it, conservative defaults are
-   used.
+   Pyro and `statsmodels` if they are not already installed. `psutil` enables
+   memory-aware NTC posterior batching; without it, conservative defaults are used.
 
-Alternatively, [`requirements.txt`](requirements.txt) includes `statsmodels`,
-`psutil`, and other dependencies with its own version constraints. To use it
+Alternatively, [`requirements.txt`](requirements.txt) includes `psutil` and
+other dependencies with its own version constraints. To use it
 with Python 3.12 or later, install a suitable PyTorch build first if needed,
 then run:
 
@@ -272,7 +271,8 @@ apptainer exec bayesdream_cpu.sif python -c "from bayesDREAM import bayesDREAM; 
 
 Building may require site-specific privileges or a configured remote builder.
 See the [Apptainer guide](apptainer/README.md) for running workflows, binding
-data directories, and using `--nv` or `--rocm` on GPU hosts.
+data directories, using `--nv` or `--rocm` on GPU hosts, and the separate
+Linux aarch64 CUDA recipe for Grace Hopper nodes.
 
 ## Troubleshooting
 
@@ -297,8 +297,7 @@ python -m pip show bayesdream
 ```
 
 Use `python -m pip` with the same `python` you use to run your workflow. In
-Jupyter, check the selected kernel as well. If the missing module is
-`statsmodels`, install it as described in the [pip section](#install-with-pip).
+Jupyter, check the selected kernel as well.
 
 ### PyTorch cannot see the GPU
 
