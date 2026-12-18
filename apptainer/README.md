@@ -1,8 +1,48 @@
 # Apptainer Support
 
-This folder provides CPU, CUDA (NVIDIA), and ROCm (AMD) Apptainer recipes for `bayesDREAM`.
+Prebuilt CPU, CUDA (NVIDIA), and ROCm (AMD) Apptainer images are available
+from GitHub Container Registry. Choose an image that matches your compute
+node's architecture (`uname -m`) and hardware.
 
-## Build
+## Pull an image
+
+Run **one** of these commands to download the image you need. The first
+argument names the local `.sif` file used in the examples below.
+
+```bash
+# CPU, x86_64 (amd64)
+apptainer pull bayesdream_cpu.sif \
+  oras://ghcr.io/leahrosen/bayesdream-apptainer:cpu-amd64-latest
+
+# CPU, aarch64 (arm64)
+apptainer pull bayesdream_cpu.sif \
+  oras://ghcr.io/leahrosen/bayesdream-apptainer:cpu-arm64-latest
+
+# NVIDIA GPU, x86_64 (amd64)
+apptainer pull bayesdream_cuda.sif \
+  oras://ghcr.io/leahrosen/bayesdream-apptainer:cuda-amd64-latest
+
+# NVIDIA GPU, aarch64 (arm64), e.g. Grace Hopper
+apptainer pull bayesdream_cuda_aarch64.sif \
+  oras://ghcr.io/leahrosen/bayesdream-apptainer:cuda-arm64-latest
+
+# AMD GPU, x86_64 (amd64)
+apptainer pull bayesdream_rocm.sif \
+  oras://ghcr.io/leahrosen/bayesdream-apptainer:rocm-amd64-latest
+```
+
+Pulling does not require a repository checkout. The `latest` tags can change;
+see [GitHub Actions + GHCR](#github-actions--ghcr) for commit-specific tags.
+GPU images require compatible host drivers and a GPU allocation when running.
+The ARM CUDA image contains Python dependencies only, not the R, Bioconductor,
+or notebook tools from `environment_cuda_aarch64.yml`. It uses conda-forge's
+PyTorch 2.5.1 CUDA 12.6 build; the compute node needs a compatible NVIDIA
+driver.
+
+## Build instead
+
+If you cannot pull a published image, build from a repository checkout.
+Run the command for your platform from the repository root:
 
 ```bash
 apptainer build bayesdream_cpu.sif apptainer/bayesdream_cpu.def
@@ -17,10 +57,7 @@ recipe on an aarch64 host (which need not have a GPU):
 apptainer build bayesdream_cuda_aarch64.sif apptainer/bayesdream_cuda_aarch64.def
 ```
 
-The ARM image contains Python dependencies only, not the R, Bioconductor, or
-notebook tools from `environment_cuda_aarch64.yml`. It uses conda-forge's
-PyTorch 2.5.1 CUDA 12.6 build; the compute node needs a compatible NVIDIA
-driver. An x86_64 image cannot run natively on an aarch64 node.
+An x86_64 image cannot run natively on an aarch64 node.
 
 If your cluster requires rootless builds, use your site's remote builder (if configured):
 
@@ -68,7 +105,7 @@ apptainer run --bind $PWD:/work bayesdream_cpu.sif python /work/your_workflow.py
 
 ## Snakemake integration
 
-Use the generated `.sif` directly in rule definitions:
+Use the downloaded or built `.sif` directly in rule definitions:
 
 ```python
 rule bayesdream_pipeline:
@@ -103,13 +140,10 @@ snakemake --use-singularity --singularity-args "--rocm --bind $PWD:/work"
 
 ## GitHub Actions + GHCR
 
-A workflow is provided at `.github/workflows/apptainer-ghcr.yml` that builds and publishes on each push.
-Once the ARM CUDA build has been published, pull it with:
-
-```bash
-apptainer pull bayesdream_cuda_aarch64.sif \
-  oras://ghcr.io/leahrosen/bayesdream-apptainer:cuda-arm64-latest
-```
+The workflow at `.github/workflows/apptainer-ghcr.yml` builds and publishes
+images on pushes to `main` and tags, or when manually triggered. The `latest`
+tags follow the default branch. For a reproducible image, use the
+commit-specific tag instead.
 
 Published refs:
 

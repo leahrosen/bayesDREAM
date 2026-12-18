@@ -6,9 +6,9 @@ followed by checks and troubleshooting.
 
 ## Before you start
 
-You need a copy of the repository, Python, and either conda or pip. The
-commands below assume a Unix-like shell and that you are in the repository
-root, the directory containing `setup.py`:
+For the conda or pip routes, you need a copy of the repository, Python, and
+either conda or pip. Those commands assume a Unix-like shell and that you are
+in the repository root, the directory containing `setup.py`:
 
 ```bash
 git clone https://github.com/leahrosen/bayesDREAM.git
@@ -16,7 +16,8 @@ cd bayesDREAM
 ```
 
 If you already have a copy, navigate to it instead. On a cluster, use a
-location visible from your compute nodes.
+location visible from your compute nodes. The [Apptainer route](#apptainer)
+can use a prebuilt image and does not require a repository checkout.
 
 ### Choose an installation route
 
@@ -26,7 +27,7 @@ location visible from your compute nodes.
 | NVIDIA GPU | [Conda: NVIDIA CUDA](#nvidia-gpu-with-conda) | CUDA-enabled PyTorch and the same additional tools |
 | AMD GPU | [Conda: AMD ROCm](#amd-gpu-with-conda-and-pip) | Conda environment plus a separately installed ROCm PyTorch |
 | Existing Python environment or pip preferred | [pip](#install-with-pip) | Python packages; choose the appropriate PyTorch build yourself |
-| Apptainer available | [Apptainer](#apptainer) | Container recipes for CPU, NVIDIA, and AMD |
+| Apptainer available | [Apptainer](#apptainer) | Prebuilt containers for CPU, NVIDIA, and AMD |
 
 You do not need a GPU for bayesDREAM, although larger analyses can benefit
 from one. GPU availability depends on compatible hardware, drivers and
@@ -261,18 +262,19 @@ Resource values above are examples, not recommendations for every dataset.
 
 ## Apptainer
 
-The repository includes CPU, CUDA, and ROCm recipes. For example, from the
-repository root:
+Pull a prebuilt image from GitHub Container Registry. For example, for an
+NVIDIA GPU on an x86_64 (amd64) node:
 
 ```bash
-apptainer build bayesdream_cpu.sif apptainer/bayesdream_cpu.def
-apptainer exec bayesdream_cpu.sif python -c "from bayesDREAM import bayesDREAM; print('Import OK')"
+apptainer pull bayesdream_cuda.sif \
+  oras://ghcr.io/leahrosen/bayesdream-apptainer:cuda-amd64-latest
+apptainer exec --nv bayesdream_cuda.sif python -c "from bayesDREAM import bayesDREAM; print('Import OK')"
 ```
 
-Building may require site-specific privileges or a configured remote builder.
-See the [Apptainer guide](apptainer/README.md) for running workflows, binding
-data directories, using `--nv` or `--rocm` on GPU hosts, and the separate
-Linux aarch64 CUDA recipe for Grace Hopper nodes.
+Run the import check on an allocated GPU node. See the
+[Apptainer guide](apptainer/README.md) for CPU, AMD, and ARM64 images
+(including Grace Hopper), running workflows, and building an image locally
+if you cannot pull one.
 
 ## Troubleshooting
 
