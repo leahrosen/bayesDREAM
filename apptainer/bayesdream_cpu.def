@@ -39,7 +39,7 @@ From: python:3.11-slim
     # CPU torch wheel index to avoid GPU runtime assumptions inside container
     python -m pip install --no-cache-dir \
         --index-url https://download.pytorch.org/whl/cpu \
-        torch torchvision torchaudio
+        "torch>=2.2.0,<2.16" torchvision torchaudio
 
     # Install bayesDREAM dependencies
     python -m pip install --no-cache-dir \

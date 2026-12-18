@@ -30,7 +30,7 @@ dependencies:
   - r-data.table
 
   # PyTorch with CUDA support (conda-forge, CUDA 12.x, aarch64)
-  - pytorch-gpu>=2.2.0
+  - pytorch-gpu>=2.2.0,<2.16
 
   # Visualization
   - matplotlib>=3.7

@@ -106,7 +106,7 @@ version. For example, the environment file lists the following ROCm 6.2
 installation; use it **only if your system supports that build**:
 
 ```bash
-python -m pip install torch --index-url https://download.pytorch.org/whl/rocm6.2
+python -m pip install "torch>=2.2.0,<2.16" --index-url https://download.pytorch.org/whl/rocm6.2
 python -m pip install . psutil
 ```
 
@@ -136,6 +136,8 @@ have one. It does not install R or Bioconductor.
 2. If using a GPU, install the matching PyTorch build first using the
    [PyTorch installation instructions](https://pytorch.org/get-started/locally/).
    A generic `pip install` may not select the build needed for your GPU.
+   Use PyTorch 2.2 or newer but below 2.16: Pyro currently imports
+   `torch.jit.script`, which PyTorch 2.16 removed.
 
 3. From the repository root, install the package:
 

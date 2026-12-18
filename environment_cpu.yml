@@ -22,7 +22,7 @@ dependencies:
   - r-data.table
 
   # PyTorch CPU-only (no GPU support)
-  - pytorch>=2.2.0
+  - pytorch>=2.2.0,<2.16
   - pytorch::cpuonly
 
   # Visualization

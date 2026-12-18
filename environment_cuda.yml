@@ -24,7 +24,7 @@ dependencies:
 
   # PyTorch with CUDA support (NVIDIA GPUs)
   # CUDA 12.1 is recommended for most modern clusters
-  - pytorch>=2.2.0
+  - pytorch>=2.2.0,<2.16
   - pytorch::pytorch-cuda=12.1
 
   # For older clusters with CUDA 11.8, change above line to:
