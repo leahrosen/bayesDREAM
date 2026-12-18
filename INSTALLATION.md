@@ -142,18 +142,15 @@ have one. It does not install R or Bioconductor.
 3. From the repository root, install the package:
 
    ```bash
-   python -m pip install . "statsmodels>=0.14" psutil
+   python -m pip install . psutil
    ```
 
    `setup.py` installs the declared core dependencies, including PyTorch and
-   Pyro if they are not already installed. The current package imports
-   `statsmodels` for diagnostic plotting, but it is not declared in
-   `setup.py`; the command above installs it explicitly. `psutil` enables
-   memory-aware NTC posterior batching; without it, conservative defaults are
-   used.
+   Pyro and `statsmodels` if they are not already installed. `psutil` enables
+   memory-aware NTC posterior batching; without it, conservative defaults are used.
 
-Alternatively, [`requirements.txt`](requirements.txt) includes `statsmodels`,
-`psutil`, and other dependencies with its own version constraints. To use it
+Alternatively, [`requirements.txt`](requirements.txt) includes `psutil` and
+other dependencies with its own version constraints. To use it
 with Python 3.12 or later, install a suitable PyTorch build first if needed,
 then run:
 
@@ -300,8 +297,7 @@ python -m pip show bayesdream
 ```
 
 Use `python -m pip` with the same `python` you use to run your workflow. In
-Jupyter, check the selected kernel as well. If the missing module is
-`statsmodels`, install it as described in the [pip section](#install-with-pip).
+Jupyter, check the selected kernel as well.
 
 ### PyTorch cannot see the GPU
 
