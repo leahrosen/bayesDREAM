@@ -2904,7 +2904,20 @@ class ModelSummarizer:
 
         nan_col = np.full(n_features, np.nan)
 
-        if function_type == 'single_hill':
+        # Detect per-category (multinomial) alpha: shape [S, T, K-1] where K-1 > 1
+        # (after _to_numpy, [S, 1, T] would have been squeezed to [S, T], so ndim==3
+        # with shape[1] != 1 uniquely identifies the per-category multinomial case).
+        # Checked before the single_hill branch: a single_hill multinomial fit has
+        # alpha/Vmax_a of shape [S, T, K-1] but A of shape [S, T, K], so the generic
+        # _p_active() cannot broadcast them; it goes through the per-category path below
+        # (with no beta component).
+        alpha_raw_fdr = _to_numpy('alpha')
+        _is_multinomial_fdr = (
+            alpha_raw_fdr is not None and alpha_raw_fdr.ndim == 3
+            and alpha_raw_fdr.shape[1] != 1
+        )
+
+        if function_type == 'single_hill' and not _is_multinomial_fdr:
             p_active_a = _p_active('alpha', 'Vmax_a')
             qvals_a = _qvalues(1.0 - p_active_a)
             # Floor: a test with zero posterior evidence (p_active ≈ 0) can only reach
@@ -2918,16 +2931,8 @@ class ModelSummarizer:
                 'fdr_beta':  nan_col.copy(),
             }
 
-        if function_type in ('additive_hill', 'nested_hill'):
-            # Detect per-category (multinomial) alpha: shape [S, T, K-1] where K-1 > 1
-            # (after _to_numpy, [S, 1, T] would have been squeezed to [S, T], so ndim==3
-            # with shape[1] != 1 uniquely identifies the per-category multinomial case)
-            alpha_raw_fdr = _to_numpy('alpha')
-            _is_multinomial_fdr = (
-                alpha_raw_fdr is not None and alpha_raw_fdr.ndim == 3
-                and alpha_raw_fdr.shape[1] != 1
-            )
-
+        if function_type in ('single_hill', 'additive_hill', 'nested_hill'):
+            # single_hill reaches this point only for multinomial (see above).
             if _is_multinomial_fdr:
                 # Per-category FDR for multinomial.
                 # alpha: [S, T, K-1], Vmax_a: [S, T, K-1], A: [S, T, K] (Dirichlet)
