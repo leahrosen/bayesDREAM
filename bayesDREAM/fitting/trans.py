@@ -2670,14 +2670,32 @@ class TransFitter(FitterBase):
                 #   2. _latest.pt.tmp  — process died after torch.save but before renames;
                 #                        .tmp may be a complete, valid checkpoint
                 #   3. _latest.pt.bak  — previous interval; always valid but one step behind
+                #   4. _complete.pt    — a finished fit. The rolling _latest.pt is deleted
+                #                        once a fit succeeds, so without this a rerun (e.g.
+                #                        after save_trans_summary failed) would refit from
+                #                        step 0. Only used when its function_type matches.
+                _complete_ckpt_path = checkpoint_path.replace('_latest.pt', '_complete.pt')
                 for _cand, _label in [
-                    (checkpoint_path, 'primary (_latest.pt)'),
-                    (_tmp_path,       '.tmp (rename interrupted)'),
-                    (_backup_path,    '.bak (previous interval)'),
+                    (checkpoint_path,     'primary (_latest.pt)'),
+                    (_tmp_path,           '.tmp (rename interrupted)'),
+                    (_backup_path,        '.bak (previous interval)'),
+                    (_complete_ckpt_path, 'finished fit (_complete.pt)'),
                 ]:
                     if os.path.exists(_cand):
                         print(f"[INFO] Attempting to load {_label}: {os.path.basename(_cand)}")
                         _ckpt = _load_and_validate_ckpt(_cand, context="resume")
+                        if _ckpt is not None and _cand == _complete_ckpt_path:
+                            _stored_ft = _ckpt.get('effective_function_type',
+                                                   _ckpt.get('function_type'))
+                            if _stored_ft is not None and _stored_ft != function_type:
+                                print(f"[INFO] {os.path.basename(_cand)} is a finished "
+                                      f"{_stored_ft!r} fit, not {function_type!r}; "
+                                      f"ignoring it and fitting from step 0.")
+                                _ckpt = None
+                                break
+                            print(f"[INFO] Reusing the finished fit in "
+                                  f"{os.path.basename(_cand)} (pass "
+                                  f"restart_from_checkpoint=False to refit from scratch).")
                         if _ckpt is not None:
                             break
                         print(f"[WARNING] {_label} failed to load; trying next fallback…")
