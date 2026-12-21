@@ -2909,6 +2909,16 @@ class TransFitter(FitterBase):
         if run_on_cpu:
             print("[INFO] Running Predictive on CPU to reduce GPU memory pressure...")
             guide_y.to("cpu")
+            if start_step >= total_steps:
+                # Training was skipped (finished checkpoint reused, or predictive_checkpoint):
+                # the guide has never run in this call, so it has no parameters for
+                # .to("cpu") to move. It will create them in Predictive from the param
+                # store, which still holds the checkpoint's tensors on the training device,
+                # while the model inputs below are on the CPU. Move the store too.
+                _ps_state = pyro.get_param_store().get_state()
+                _ps_state['params'] = {k: v.detach().cpu().requires_grad_(v.requires_grad)
+                                       for k, v in _ps_state['params'].items()}
+                pyro.get_param_store().set_state(_ps_state)
             self.model.device = torch.device("cpu")
         
             model_inputs = {
