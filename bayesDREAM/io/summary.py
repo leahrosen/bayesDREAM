@@ -24,11 +24,93 @@ from tqdm import tqdm
 from ..utils import is_lean_posterior
 
 
-def _activity_scale(posterior, distribution, A_samples):
+def _multinomial_phantom_mask(n_cats_per_feature, n_features, K):
+    """[T, K] bool, True for padded (phantom) categories, or None if unknown.
+
+    After Modality.__init__ reordering a feature with K_actual real categories has
+    its explicit categories at 0 .. K_actual-2, phantoms at K_actual-1 .. K-2, and
+    its residual category at K-1.
+    """
+    if n_cats_per_feature is None:
+        return None
+    nc = np.asarray(n_cats_per_feature).reshape(-1)
+    if nc.shape[0] != n_features:
+        return None
+    k = np.arange(K)
+    return (k[None, :] >= (nc[:, None] - 1)) & (k[None, :] < K - 1)
+
+
+def _multinomial_A_probs(A_logit, n_cats_per_feature=None):
+    """Baseline category probabilities from the multinomial A site.
+
+    The multinomial baseline has a LogisticNormal prior: the posterior site 'A'
+    holds logits [..., T, K] and the model uses softmax(A) (fitting/trans.py), with
+    phantom categories masked out. Returns that softmax, phantom categories = 0.
+    """
+    a = np.asarray(A_logit, dtype=float)
+    mask = _multinomial_phantom_mask(n_cats_per_feature, a.shape[-2], a.shape[-1])
+    if mask is not None:
+        a = np.where(mask, -np.inf, a)
+    a = a - a.max(axis=-1, keepdims=True)
+    e = np.exp(a)
+    return e / e.sum(axis=-1, keepdims=True)
+
+
+def _multinomial_cat_samples(posterior, name, n_features):
+    """Per-category posterior samples [S, T, K'] for a multinomial site, or None."""
+    if name not in posterior:
+        return None
+    p = posterior[name]
+    if isinstance(p, torch.Tensor):
+        p = p.detach().cpu().numpy()
+    p = np.asarray(p)
+    if p.ndim == 4 and p.shape[1] == 1:
+        p = p.squeeze(1)
+    if p.ndim == 3 and p.shape[1] == n_features:
+        return p
+    return None
+
+
+def _multinomial_p_any_active(posterior, coef_key, vmax_key, n_features,
+                              n_cats_per_feature, epsilon):
+    """P(coef_k * Vmax_k / softmax(A)_k > epsilon for any real explicit category k),
+    per feature [T]; None if the per-category samples are not available."""
+    coef = _multinomial_cat_samples(posterior, coef_key, n_features)
+    vmax = _multinomial_cat_samples(posterior, vmax_key, n_features)
+    A_logit = _multinomial_cat_samples(posterior, 'A', n_features)
+    if coef is None or vmax is None or A_logit is None:
+        return None
+    Kc = coef.shape[2]
+    probs = _multinomial_A_probs(A_logit, n_cats_per_feature)[:, :, :Kc]
+    active = coef * vmax / np.maximum(probs, 1e-12) > epsilon          # [S, T, Kc]
+    mask = _multinomial_phantom_mask(n_cats_per_feature, n_features, A_logit.shape[2])
+    if mask is not None:
+        active &= ~mask[None, :, :Kc]
+    return active.any(axis=2).mean(axis=0)
+
+
+def _export_multinomial_A(data, A_logit, n_cats_per_feature=None):
+    """A_cat{k}_* (k = 0..K-2) and A_K_* (residual, column K-1) as baseline
+    probabilities softmax(A), phantom categories 0; the raw logits as A_logit_*."""
+    probs = _multinomial_A_probs(A_logit, n_cats_per_feature)
+    K = A_logit.shape[2]
+    for arr, pre in [(probs, 'A'), (np.asarray(A_logit, dtype=float), 'A_logit')]:
+        for k in range(K):
+            name = f'{pre}_K' if k == K - 1 else f'{pre}_cat{k}'
+            ck = arr[:, :, k]
+            data[f'{name}_median'] = np.median(ck, axis=0)
+            data[f'{name}_lower'] = np.quantile(ck, 0.025, axis=0)
+            data[f'{name}_upper'] = np.quantile(ck, 0.975, axis=0)
+
+
+def _activity_scale(posterior, distribution, A_samples, n_cats_per_feature=None):
     """
     Denominator of the FDR activity test  P(alpha * Vmax / scale > epsilon).
 
-    - negbinom / binomial / multinomial: the baseline A (relative change).
+    - negbinom / binomial: the baseline A (relative change).
+    - multinomial: the baseline category probabilities softmax(A) (A holds logits),
+      so A_samples must keep its category axis [S, T, K]. Per-category callers
+      should use _multinomial_p_any_active / _compute_bayesian_fdr instead.
     - normal / studentt: the residual noise SD ``sigma_y`` (per posterior sample).
       A is a location on (-inf, inf) there, so a ratio to it is meaningless and
       depends on where the data are centred; sigma_y makes the test "effect larger
@@ -47,6 +129,13 @@ def _activity_scale(posterior, distribution, A_samples):
         if sig.ndim >= 3 and sig.shape[1] == 1:
             sig = sig.squeeze(1)
         return np.maximum(sig, 1e-12)
+    if distribution == 'multinomial':
+        A_samples = np.asarray(A_samples)
+        if A_samples.ndim < 3:
+            raise ValueError(
+                "FDR activity test for 'multinomial' needs per-category A logits "
+                "[S, T, K]; A averaged over categories is a mean logit, not a baseline.")
+        return np.maximum(_multinomial_A_probs(A_samples, n_cats_per_feature), 1e-12)
     return np.maximum(A_samples, 1e-12)
 
 
@@ -2246,6 +2335,7 @@ class ModelSummarizer:
                 x_ntc=_x_ntc_for_log2fc,
                 y_ntc=_y_ntc,
                 verbose=verbose,
+                n_cats_per_feature=n_cats_per_feature,
             )
         if verbose:
             print(f"  _add_{function_type}_params: {time.time() - _t0:.1f}s")
@@ -2283,8 +2373,30 @@ class ModelSummarizer:
             n_a_excludes_zero = ~((n_a_lower_arr <= 0) & (0 <= n_a_upper_arr))
             n_b_excludes_zero = ~((n_b_lower_arr <= 0) & (0 <= n_b_upper_arr))
 
-            active_a = (fdr_alpha_arr < fdr_threshold) & n_a_excludes_zero
-            active_b = (fdr_beta_arr < fdr_threshold) & n_b_excludes_zero
+            if modality.distribution == 'multinomial' and 'fdr_alpha_cat0' in data:
+                # Multinomial: n_a_lower/n_a_upper above are quantiles of n averaged over
+                # categories (opposite-direction effects cancel, phantoms dilute it), so
+                # apply the same rule per category instead. A component is active if the
+                # feature-level q passes AND some real category k has its own q below
+                # the threshold with an n_k CI that excludes 0. For K = 2 this is the
+                # scalar rule.
+                def _any_cat_active(comp, n_name):
+                    hit = np.zeros(n_features, dtype=bool)
+                    k = 0
+                    while f'fdr_{comp}_cat{k}' in data:
+                        q_k = np.asarray(data[f'fdr_{comp}_cat{k}'], dtype=float)
+                        lo = np.asarray(data.get(f'{n_name}_cat{k}_lower',
+                                                 np.full(n_features, np.nan)), dtype=float)
+                        hi = np.asarray(data.get(f'{n_name}_cat{k}_upper',
+                                                 np.full(n_features, np.nan)), dtype=float)
+                        hit |= (q_k < fdr_threshold) & ~((lo <= 0) & (0 <= hi))
+                        k += 1
+                    return hit
+                active_a = (fdr_alpha_arr < fdr_threshold) & _any_cat_active('alpha', 'n_a')
+                active_b = (fdr_beta_arr < fdr_threshold) & _any_cat_active('beta', 'n_b')
+            else:
+                active_a = (fdr_alpha_arr < fdr_threshold) & n_a_excludes_zero
+                active_b = (fdr_beta_arr < fdr_threshold) & n_b_excludes_zero
             data['is_dependent'] = active_a | active_b
 
         # fit_type: per-feature functional form actually supported by the data, based
@@ -2371,8 +2483,19 @@ class ModelSummarizer:
                 alpha_y_tech = modality.alpha_y_prefit
             if isinstance(alpha_y_tech, torch.Tensor):
                 alpha_y_tech = alpha_y_tech.cpu().numpy()
+            alpha_y_tech = np.asarray(alpha_y_tech)
+            if modality.distribution == 'multinomial':
+                # [C, T, K] point estimate (or legacy [S, C, T, K] posterior): one column
+                # per (group, category), as in the NTC summary. Never a median over groups.
+                if alpha_y_tech.ndim == 4:
+                    alpha_y_tech = np.median(alpha_y_tech, axis=0)
+                if alpha_y_tech.ndim == 3:
+                    for g in range(alpha_y_tech.shape[0]):
+                        for k in range(alpha_y_tech.shape[2]):
+                            data[f'group_{g}_alpha_y_cat{k}_median'] = alpha_y_tech[g, :n_features, k]
+                alpha_y_median = None
             # Shape: [n_samples, n_groups, n_features] (legacy posterior) or [n_groups, n_features] (point)
-            if alpha_y_tech.ndim == 3:
+            elif alpha_y_tech.ndim == 3:
                 alpha_y_median = np.median(alpha_y_tech, axis=0)  # [n_groups, n_features]
             elif alpha_y_tech.ndim == 2:
                 alpha_y_median = alpha_y_tech  # already [n_groups, n_features] point estimate
@@ -2904,7 +3027,20 @@ class ModelSummarizer:
 
         nan_col = np.full(n_features, np.nan)
 
-        if function_type == 'single_hill':
+        # Detect per-category (multinomial) alpha: shape [S, T, K-1] where K-1 > 1
+        # (after _to_numpy, [S, 1, T] would have been squeezed to [S, T], so ndim==3
+        # with shape[1] != 1 uniquely identifies the per-category multinomial case).
+        # Checked before the single_hill branch: a single_hill multinomial fit has
+        # alpha/Vmax_a of shape [S, T, K-1] but A of shape [S, T, K], so the generic
+        # _p_active() cannot broadcast them; it goes through the per-category path below
+        # (with no beta component).
+        alpha_raw_fdr = _to_numpy('alpha')
+        _is_multinomial_fdr = (
+            alpha_raw_fdr is not None and alpha_raw_fdr.ndim == 3
+            and alpha_raw_fdr.shape[1] != 1
+        )
+
+        if function_type == 'single_hill' and not _is_multinomial_fdr:
             p_active_a = _p_active('alpha', 'Vmax_a')
             qvals_a = _qvalues(1.0 - p_active_a)
             # Floor: a test with zero posterior evidence (p_active ≈ 0) can only reach
@@ -2918,95 +3054,82 @@ class ModelSummarizer:
                 'fdr_beta':  nan_col.copy(),
             }
 
-        if function_type in ('additive_hill', 'nested_hill'):
-            # Detect per-category (multinomial) alpha: shape [S, T, K-1] where K-1 > 1
-            # (after _to_numpy, [S, 1, T] would have been squeezed to [S, T], so ndim==3
-            # with shape[1] != 1 uniquely identifies the per-category multinomial case)
-            alpha_raw_fdr = _to_numpy('alpha')
-            _is_multinomial_fdr = (
-                alpha_raw_fdr is not None and alpha_raw_fdr.ndim == 3
-                and alpha_raw_fdr.shape[1] != 1
-            )
-
+        if function_type in ('single_hill', 'additive_hill', 'nested_hill'):
+            # single_hill reaches this point only for multinomial (see above).
             if _is_multinomial_fdr:
-                # Per-category FDR for multinomial.
-                # alpha: [S, T, K-1], Vmax_a: [S, T, K-1], A: [S, T, K] (Dirichlet)
-                vmax_a_raw_fdr = _to_numpy('Vmax_a')  # [S, T, K-1]
-                vmax_b_raw_fdr = _to_numpy('Vmax_b')  # [S, T, K-1] or None
-                beta_raw_fdr   = _to_numpy('beta')    # [S, T, K-1] or None
-                A_raw_fdr      = _to_numpy('A')       # [S, T, K]
+                # Multinomial: K-1 explicit categories per component. Two families:
+                #   - feature level (fdr_alpha / fdr_beta): lfdr = 1 - P(any real category
+                #     active), taken jointly within each posterior sample. One test per
+                #     feature and component, pooled over alpha + beta exactly like the
+                #     standard path below, so for K = 2 it is the scalar rule. Calling a
+                #     feature on the smallest per-category q would control false
+                #     *category* calls, not false feature calls.
+                #   - category level (fdr_alpha_cat{k} / fdr_beta_cat{k}): which
+                #     categories respond; all real categories of all features pooled.
+                # Bayesian q-values need no extra multiplicity correction for the larger
+                # category family: added null tests rank after the real ones.
+                # alpha/beta, Vmax_a/Vmax_b: [S, T, K-1]; A: [S, T, K] logits.
+                vmax_a_raw_fdr = _to_numpy('Vmax_a')
+                vmax_b_raw_fdr = _to_numpy('Vmax_b')
+                beta_raw_fdr   = _to_numpy('beta')
+                A_raw_fdr      = _to_numpy('A')
+                # A holds LogisticNormal logits; the activity test needs the baseline
+                # category probabilities the model uses, softmax(A) over real categories.
+                A_prob_fdr = (_multinomial_A_probs(A_raw_fdr, n_cats_per_feature)
+                              if A_raw_fdr is not None and A_raw_fdr.ndim == 3 else None)
+                phantom_fdr = (_multinomial_phantom_mask(n_cats_per_feature, n_features,
+                                                         A_raw_fdr.shape[2])
+                               if A_raw_fdr is not None and A_raw_fdr.ndim == 3 else None)
 
-                n_alpha_cats = alpha_raw_fdr.shape[2]
-
-                def _p_active_cat_k(alpha_arr, vmax_arr, A_arr, k):
-                    """P(alpha_k * Vmax_k / A_k > epsilon) for category k."""
-                    if alpha_arr is None or vmax_arr is None or alpha_arr.ndim < 3:
-                        return np.ones(n_features, dtype=float)
-                    ak = alpha_arr[:, :, k]   # [S, T]
-                    vk = vmax_arr[:, :, k]    # [S, T]
-                    if A_arr is not None and A_arr.ndim == 3 and k < A_arr.shape[2]:
-                        Ak = A_arr[:, :, k]   # [S, T] — kth Dirichlet baseline
-                        ratio = ak * vk / np.maximum(Ak, 1e-12)
+                def _active_cats(coef_arr, vmax_arr):
+                    """[S, T, K'] bool: coef_k * Vmax_k / softmax(A)_k > epsilon, phantom
+                    categories False; None if the samples are missing."""
+                    if coef_arr is None or vmax_arr is None or coef_arr.ndim < 3:
+                        return None
+                    Kc = coef_arr.shape[2]
+                    if A_prob_fdr is not None:
+                        ratio = coef_arr * vmax_arr / np.maximum(A_prob_fdr[:, :, :Kc], 1e-12)
                     else:
-                        ratio = ak * vk
-                    return (ratio > activity_epsilon).mean(axis=0)
+                        ratio = coef_arr * vmax_arr
+                    act = ratio > activity_epsilon
+                    if phantom_fdr is not None:
+                        act &= ~phantom_fdr[None, :, :Kc]
+                    return act
 
-                p_active_a_cats = [_p_active_cat_k(alpha_raw_fdr, vmax_a_raw_fdr, A_raw_fdr, k)
-                                   for k in range(n_alpha_cats)]
+                act_a = _active_cats(alpha_raw_fdr, vmax_a_raw_fdr)
+                act_b = _active_cats(beta_raw_fdr, vmax_b_raw_fdr)
+                if act_a is None:
+                    return {'fdr_alpha': nan_col.copy(), 'fdr_beta': nan_col.copy()}
 
-                has_beta_fdr = (beta_raw_fdr is not None and vmax_b_raw_fdr is not None
-                                and beta_raw_fdr.ndim == 3)
-                n_beta_cats = beta_raw_fdr.shape[2] if has_beta_fdr else 0
-                p_active_b_cats = ([_p_active_cat_k(beta_raw_fdr, vmax_b_raw_fdr, A_raw_fdr, k)
-                                    for k in range(n_beta_cats)]
-                                   if has_beta_fdr else [])
-
-                # Build phantom mask: after Modality.__init__ reordering, the tensor layout is
-                #   columns 0 .. K_actual-2     : real explicit Hills
-                #   columns K_actual-1 .. K_max-2 : phantom (padded, zero data)
-                #   column  K_max-1              : real residual (not an explicit Hill)
-                # So explicit Hill k is phantom for feature t when k >= K_actual[t] - 1.
-                # Phantom entries are excluded from BH pooling by setting p_active = 0
-                # so the floor (p_active < 1e-9 → q = 1) removes them cleanly.
-                if n_cats_per_feature is not None:
-                    for k, pa in enumerate(p_active_a_cats):
-                        # feature t is phantom for cat k when k >= n_cats_per_feature[t] - 1
-                        phantom_mask = k >= (n_cats_per_feature - 1)
-                        p_active_a_cats[k] = np.where(phantom_mask, 0.0, pa)
-                    for k, pb in enumerate(p_active_b_cats):
-                        phantom_mask = k >= (n_cats_per_feature - 1)
-                        p_active_b_cats[k] = np.where(phantom_mask, 0.0, pb)
-
-                # Pool all non-phantom categories into one BH family
-                all_p_active = np.concatenate(p_active_a_cats + p_active_b_cats)
-                qvals_cat = _qvalues(1.0 - all_p_active)
-                # Floor: phantom (p_active=0) and truly null (p_active≈0) → q=1
-                qvals_cat = np.where(all_p_active < 1e-9, 1.0, qvals_cat)
-
-                # Split back into per-category arrays and build result dict.
-                # Phantom entries already have q=1 from the floor above.
                 result = {}
-                offset = 0
-                q_per_cat_a = []
-                for k in range(n_alpha_cats):
-                    qk = qvals_cat[offset:offset + n_features]
-                    result[f'fdr_alpha_cat{k}'] = qk
-                    q_per_cat_a.append(qk)
-                    offset += n_features
-                q_per_cat_b = []
-                for k in range(n_beta_cats):
-                    qk = qvals_cat[offset:offset + n_features]
-                    result[f'fdr_beta_cat{k}'] = qk
-                    q_per_cat_b.append(qk)
-                    offset += n_features
+                # Category level
+                p_cats = [act_a[:, :, k].mean(axis=0) for k in range(act_a.shape[2])]
+                n_cat_a = len(p_cats)
+                if act_b is not None:
+                    p_cats += [act_b[:, :, k].mean(axis=0) for k in range(act_b.shape[2])]
+                p_cats_all = np.concatenate(p_cats)
+                q_cats_all = _qvalues(1.0 - p_cats_all)
+                # Floor: phantom (p_active = 0) and truly null (p_active ~ 0) -> q = 1
+                q_cats_all = np.where(p_cats_all < 1e-9, 1.0, q_cats_all)
+                for i in range(len(p_cats)):
+                    q = q_cats_all[i * n_features:(i + 1) * n_features]
+                    if i < n_cat_a:
+                        result[f'fdr_alpha_cat{i}'] = q
+                    else:
+                        result[f'fdr_beta_cat{i - n_cat_a}'] = q
 
-                # Feature-level summary: min over REAL categories only.
-                # Phantom categories have q=1 and will never drive the min below 1.
-                result['fdr_alpha'] = (np.stack(q_per_cat_a, axis=0).min(axis=0)
-                                       if q_per_cat_a else np.ones(n_features))
-                result['fdr_beta']  = (np.stack(q_per_cat_b, axis=0).min(axis=0)
-                                       if q_per_cat_b else nan_col.copy())
-                # Kth residual category: affected iff any K-1 category is affected
+                # Feature level
+                p_any_a = act_a.any(axis=2).mean(axis=0)
+                if act_b is not None:
+                    p_any_b = act_b.any(axis=2).mean(axis=0)
+                    p_feat = np.concatenate([p_any_a, p_any_b])
+                else:
+                    p_feat = p_any_a
+                q_feat = np.where(p_feat < 1e-9, 1.0, _qvalues(1.0 - p_feat))
+                result['fdr_alpha'] = q_feat[:n_features]
+                result['fdr_beta'] = (q_feat[n_features:] if act_b is not None
+                                      else nan_col.copy())
+                # Kth residual category: affected iff any explicit category is affected
                 result['fdr_alpha_K'] = result['fdr_alpha']
                 return result
 
@@ -3369,17 +3492,9 @@ class ModelSummarizer:
                 if A_raw.ndim == 4 and A_raw.shape[1] == 1:
                     A_raw = A_raw.squeeze(1)
                 if A_raw.ndim == 3 and A_raw.shape[1] == n_features:
-                    AK = A_raw[:, :, -1]  # [S, T] — residual always at K_max-1
-                    data['A_K_median'] = np.median(AK, axis=0)
-                    data['A_K_lower'] = np.quantile(AK, 0.025, axis=0)
-                    data['A_K_upper'] = np.quantile(AK, 0.975, axis=0)
-                    # Per-category A for k=0..K-2 (K-1 fitted, last is residual A_K above)
-                    K_dim = A_raw.shape[2]
-                    for k in range(K_dim - 1):
-                        ck = A_raw[:, :, k]  # [S, T]
-                        data[f'A_cat{k}_median'] = np.median(ck, axis=0)
-                        data[f'A_cat{k}_lower'] = np.quantile(ck, 0.025, axis=0)
-                        data[f'A_cat{k}_upper'] = np.quantile(ck, 0.975, axis=0)
+                    # A holds logits: A_cat{k}_* / A_K_* are softmax(A) probabilities
+                    # (residual always at K_max-1), A_logit_* the raw logits.
+                    _export_multinomial_A(data, A_raw, n_cats_per_feature)
 
             # Per-category Hill parameters for simulation (Vmax, K, n for a- and b-components)
             for hill_param in ['Vmax_a', 'K_a', 'n_a', 'Vmax_b', 'K_b', 'n_b']:
@@ -3403,16 +3518,26 @@ class ModelSummarizer:
         # Compute product-based activity probabilities: P(alpha * Vmax_a / A > epsilon)
         # These avoid the alpha–Vmax non-identifiability by using the well-constrained product.
         _ACTIVITY_EPSILON = 0.01
-        if (alpha_full.ndim >= 2 and Vmax_a_full.ndim >= 2 and A_full.ndim >= 2):
-            _ratio_a = alpha_full * Vmax_a_full / _activity_scale(posterior, distribution, A_full)
-            p_active_a = (_ratio_a > _ACTIVITY_EPSILON).mean(axis=0)
+        if is_multinomial:
+            # alpha_full / A_full are averaged over categories here (a mean logit for A),
+            # so use the per-category test: active if any real category is active.
+            _pa = _multinomial_p_any_active(posterior, 'alpha', 'Vmax_a', n_features,
+                                            n_cats_per_feature, _ACTIVITY_EPSILON)
+            _pb = _multinomial_p_any_active(posterior, 'beta', 'Vmax_b', n_features,
+                                            n_cats_per_feature, _ACTIVITY_EPSILON)
+            p_active_a = _pa if _pa is not None else alpha_median.copy()
+            p_active_b = _pb if _pb is not None else beta_median.copy()
         else:
-            p_active_a = alpha_median.copy()  # fallback to median[alpha]
-        if (beta_full.ndim >= 2 and Vmax_b_full.ndim >= 2 and A_full.ndim >= 2):
-            _ratio_b = beta_full * Vmax_b_full / _activity_scale(posterior, distribution, A_full)
-            p_active_b = (_ratio_b > _ACTIVITY_EPSILON).mean(axis=0)
-        else:
-            p_active_b = beta_median.copy()  # fallback to median[beta]
+            if (alpha_full.ndim >= 2 and Vmax_a_full.ndim >= 2 and A_full.ndim >= 2):
+                _ratio_a = alpha_full * Vmax_a_full / _activity_scale(posterior, distribution, A_full)
+                p_active_a = (_ratio_a > _ACTIVITY_EPSILON).mean(axis=0)
+            else:
+                p_active_a = alpha_median.copy()  # fallback to median[alpha]
+            if (beta_full.ndim >= 2 and Vmax_b_full.ndim >= 2 and A_full.ndim >= 2):
+                _ratio_b = beta_full * Vmax_b_full / _activity_scale(posterior, distribution, A_full)
+                p_active_b = (_ratio_b > _ACTIVITY_EPSILON).mean(axis=0)
+            else:
+                p_active_b = beta_median.copy()  # fallback to median[beta]
         p_active_a = np.asarray(p_active_a, dtype=float).ravel()
         p_active_b = np.asarray(p_active_b, dtype=float).ravel()
 
@@ -3509,7 +3634,7 @@ class ModelSummarizer:
         # All core parameters (A, Vmax_a, K_a, n_a, alpha_cat{k}, etc.) and FDR columns
         # are already written to `data` above; derived columns will simply be absent.
         if is_multinomial:
-            return
+            return data
 
         # Timing accumulators for the per-feature loop
         _n_sig = int(np.sum(active_a | active_b))
@@ -4290,6 +4415,7 @@ class ModelSummarizer:
         y_ntc=None,
         fdr_threshold: float = 0.05,
         verbose: bool = False,
+        n_cats_per_feature=None,
     ):
         """
         Add single Hill parameters to data dict.
@@ -4437,16 +4563,9 @@ class ModelSummarizer:
             # A: shape [S, T, K] — export K-1 fitted categories and residual
             A_raw_sh = _extract_single_cat_param('A')
             if A_raw_sh is not None:
-                K_dim = A_raw_sh.shape[2]
-                AK = A_raw_sh[:, :, -1]
-                data['A_K_median'] = np.median(AK, axis=0)
-                data['A_K_lower'] = np.quantile(AK, 0.025, axis=0)
-                data['A_K_upper'] = np.quantile(AK, 0.975, axis=0)
-                for k in range(K_dim - 1):
-                    ck = A_raw_sh[:, :, k]
-                    data[f'A_cat{k}_median'] = np.median(ck, axis=0)
-                    data[f'A_cat{k}_lower'] = np.quantile(ck, 0.025, axis=0)
-                    data[f'A_cat{k}_upper'] = np.quantile(ck, 0.975, axis=0)
+                # A holds logits: A_cat{k}_* / A_K_* are softmax(A) probabilities,
+                # A_logit_* the raw logits.
+                _export_multinomial_A(data, A_raw_sh, n_cats_per_feature)
 
             # Vmax_a, K_a, n_a, alpha: shape [S, T, K-1]
             for hill_param in ['Vmax_a', 'K_a', 'n_a', 'alpha']:
@@ -4468,7 +4587,15 @@ class ModelSummarizer:
 
         # Compute product-based FDR for single_hill: P(alpha * Vmax / A > epsilon)
         _ACTIVITY_EPSILON = 0.01
-        if alpha_full.ndim >= 2 and Vmax_full.ndim >= 2 and A_full.ndim >= 2:
+        _pa_mn = (_multinomial_p_any_active(posterior, 'alpha', 'Vmax_a', n_features,
+                                            n_cats_per_feature, _ACTIVITY_EPSILON)
+                  if _sh_dist == 'multinomial' else None)
+        if _pa_mn is not None:
+            # alpha_full / A_full are averaged over categories (A a mean logit):
+            # per-category test instead, active if any real category is active.
+            p_active = _pa_mn
+        elif (_sh_dist != 'multinomial' and alpha_full.ndim >= 2
+              and Vmax_full.ndim >= 2 and A_full.ndim >= 2):
             _ratio = alpha_full * Vmax_full / _activity_scale(posterior, _sh_dist, A_full)
             p_active = (_ratio > _ACTIVITY_EPSILON).mean(axis=0)
         else:
